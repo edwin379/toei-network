@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TOEI NETWORK — Station Graph</title>
+<meta name="claude:search" content="An interactive network graph of the Toei subway in Tokyo with a route planner: enter a start and destination station to see where to board, which direction to ride and where to transfer. Stations can be searched, ranked and explored in a full or simplified view, in English or Japanese. Dark control-room look with glowing line colours, like a transit monitoring dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=Share+Tech+Mono&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#050a0f;--panel:rgba(8,16,26,.94);--pb:rgba(0,180,255,.15);--text:#c8e0f0;--dim:#6f8ea4;--accent:#00b4ff;--danger:#ff3b3b;--warn:#ffaa00;--success:#00e676;--mono:'Share Tech Mono','Noto Sans JP',monospace;--display:'Bebas Neue','Noto Sans JP',sans-serif;--body:'Noto Sans JP',sans-serif;color-scheme:dark}
+*{margin:0;padding:0;box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--text);font-family:var(--body);overflow:hidden;height:100vh;height:100dvh}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:500;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.022) 2px,rgba(0,0,0,.022) 4px)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panel{background:var(--panel);border:1px solid var(--pb);border-radius:6px;backdrop-filter:blur(20px)}
+.tbtn{font-family:var(--mono);font-size:11px;color:var(--accent);letter-spacing:2px;background:rgba(0,180,255,.08);border:1px solid rgba(0,180,255,.3);border-radius:3px;padding:6px 12px;min-height:32px;transition:background .2s,color .2s;white-space:nowrap}
+.tbtn:hover{background:rgba(0,180,255,.22);color:#fff}
+.tbtn.act{background:rgba(0,180,255,.28);color:#fff;border-color:var(--accent);box-shadow:0 0 12px rgba(0,180,255,.35)}
+.tbtn:disabled{opacity:.35;cursor:default}
+html[lang=ja] .tbtn{letter-spacing:1px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#loading{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
+#loading.hidden{opacity:0;pointer-events:none}
+.l-title{font-family:var(--display);font-size:56px;letter-spacing:14px;color:#fff;text-shadow:0 0 50px rgba(0,180,255,.75)}
+.l-sub{font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:4px;text-align:center;padding:0 20px}
+.l-wrap{width:300px;max-width:80vw;height:2px;background:rgba(255,255,255,.06);border-radius:2px;overflow:hidden}
+.l-bar{height:100%;width:0;background:linear-gradient(90deg,var(--accent),#7b2ff7);transition:width .35s}
+.l-status{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:2px}
+</style>
+<div id="loading">
+  <div class="l-title">都営 TOEI</div>
+  <div class="l-sub">STATION NETWORK GRAPH</div>
+  <div class="l-wrap"><div class="l-bar" id="lbar"></div></div>
+  <div class="l-status" id="lstatus">LOADING STATIONS...</div>
+</div>
+
+<style>
+#graph{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;cursor:grab;background:radial-gradient(ellipse at 50% 45%,rgba(0,180,255,.07),transparent 60%),var(--bg)}
+#graph:active{cursor:grabbing}
+.lk{stroke-linecap:round;transition:opacity .2s}
+.lk.dim,.nd.dim,.lb.dim{opacity:.1}
+.lk.hot{stroke-width:6px;filter:drop-shadow(0 0 6px currentColor)}
+.nd{cursor:pointer;transition:opacity .2s}
+.nd circle{stroke:rgba(255,255,255,.75);stroke-width:1.6}
+.nd.tr circle{fill:#fff;stroke:var(--bg);stroke-width:2.5;filter:drop-shadow(0 0 7px rgba(0,180,255,.9))}
+.nd.sel circle{stroke:var(--accent);stroke-width:3;filter:drop-shadow(0 0 10px var(--accent))}
+.nd.xf circle{fill:#fff;stroke:var(--warn);stroke-width:3.5;filter:drop-shadow(0 0 10px var(--warn))}
+.nd.end circle{fill:var(--success);stroke:#fff;filter:drop-shadow(0 0 10px var(--success))}
+.lb{font-family:var(--body);fill:var(--text);pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;transition:opacity .2s}
+.lb.tr{font-weight:700;fill:#fff}
+.lb.off{display:none}
+.sk{transition:opacity .2s;cursor:pointer}
+.sk .hit{stroke:transparent;stroke-width:16}
+.sk .ln{stroke-linecap:round;stroke-width:5;filter:drop-shadow(0 0 5px currentColor)}
+.sk rect{fill:var(--bg);stroke-width:1.5}
+.sk text{font-family:var(--mono);fill:#fff;font-size:11px;pointer-events:none}
+.sk.dim{opacity:.12}
+.sk:hover .ln{stroke-width:7}
+</style>
+<svg id="graph" aria-label="Toei subway network graph"></svg>
+
+<style>
+#header{position:fixed;top:0;left:0;right:0;z-index:100;display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 20px;background:linear-gradient(180deg,rgba(5,10,15,.97) 0%,rgba(5,10,15,0) 100%);pointer-events:none}
+#htitle{display:flex;flex-direction:column}
+#htitle .jp{font-size:10px;font-weight:300;color:var(--dim);letter-spacing:4px}
+#htitle .en{font-family:var(--display);font-size:28px;letter-spacing:4px;color:#fff;line-height:1;text-shadow:0 0 30px rgba(0,180,255,.6)}
+#badge{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.5);border:1px solid rgba(0,230,118,.4);border-radius:3px;padding:4px 10px;font-family:var(--mono);font-size:11px;color:var(--success);letter-spacing:2px}
+#badge i{width:7px;height:7px;border-radius:50%;background:var(--success);animation:pulse 1.5s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
+#count{font-family:var(--mono);font-size:11px;color:var(--accent);letter-spacing:1px;background:rgba(0,180,255,.08);border:1px solid rgba(0,180,255,.2);border-radius:3px;padding:3px 8px}
+#hbtns{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;pointer-events:auto}
+#langBtn{color:var(--warn);border-color:rgba(255,170,0,.45);background:rgba(255,170,0,.08)}
+#langBtn:hover{background:rgba(255,170,0,.2);color:#fff}
+#routeBtn{color:var(--success);border-color:rgba(0,230,118,.45);background:rgba(0,230,118,.08)}
+#routeBtn:hover,#routeBtn.act{background:rgba(0,230,118,.22);color:#fff;box-shadow:0 0 12px rgba(0,230,118,.3)}
+@media(max-width:1600px){#count,#badge{display:none}#hbtns .tbtn{padding:6px 9px;letter-spacing:1.5px}}
+@media(max-width:760px){#header{padding:10px 12px;gap:8px}#htitle .jp{display:none}#htitle .en{font-size:22px}#hbtns{margin-left:0;width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}#hbtns .tbtn{padding:4px;font-size:10px;letter-spacing:0;white-space:normal;line-height:1.2;min-height:40px}}
+</style>
+<div id="header">
+  <div id="htitle"><span class="jp">都営地下鉄 ネットワーク分析</span><span class="en">TOEI NETWORK</span></div>
+  <div id="badge"><i></i><span data-i="badge"></span></div>
+  <div id="count"></div>
+  <div id="hbtns">
+    <button class="tbtn" id="routeBtn" data-i="b_route"></button>
+    <button class="tbtn" id="simpleBtn"></button>
+    <button class="tbtn" id="storyBtn" data-i="b_story"></button>
+    <button class="tbtn" id="rankBtn" data-i="b_rank"></button>
+    <button class="tbtn" id="sizeBtn"></button>
+    <button class="tbtn" id="resetBtn" data-i="b_reset"></button>
+    <button class="tbtn" id="aboutBtn" data-i="b_about"></button>
+    <button class="tbtn" id="langBtn" aria-label="Language / 言語"></button>
+  </div>
+</div>
+
+<style>
+#search{position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:110;width:min(340px,calc(100vw - 32px))}
+#q,.pin{width:100%;background:var(--panel);border:1px solid var(--pb);border-radius:6px;padding:10px 14px;color:var(--text);font-family:var(--body);font-size:16px;backdrop-filter:blur(20px)}
+#q::placeholder,.pin::placeholder{color:var(--dim)}
+.drop{margin-top:4px;max-height:260px;overflow-y:auto;display:none}
+.drop.show{display:block}
+.drop button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.05);padding:9px 12px;min-height:44px;font-size:13px}
+.drop button:hover,.drop button:focus{background:rgba(0,180,255,.1)}
+.drop small{color:var(--dim);font-family:var(--mono);margin-left:auto;font-size:11px}
+.drop .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.drop .none{padding:10px 12px;font-size:12px;color:var(--dim)}
+#banner{position:fixed;top:122px;left:50%;transform:translateX(-50%);z-index:105;display:none;background:rgba(255,59,59,.1);border:1px solid rgba(255,59,59,.5);border-radius:4px;padding:8px 18px;font-family:var(--mono);font-size:12px;color:var(--danger);letter-spacing:1px;backdrop-filter:blur(10px);text-align:center;max-width:calc(100vw - 32px);animation:blink 2s infinite}
+#banner.show{display:block}
+#banner.info{background:rgba(0,180,255,.1);border-color:rgba(0,180,255,.5);color:var(--accent);animation:none}
+@keyframes blink{0%,100%{border-color:rgba(255,59,59,.4)}50%{border-color:rgba(255,59,59,.95)}}
+@media(max-width:760px){#search{top:146px}#banner{top:196px;font-size:11px}#banner.info{display:none}}
+</style>
+<div id="search">
+  <input id="q" type="text" autocomplete="off" data-ph="ph_search" aria-label="Search station">
+  <div id="res" class="panel drop"></div>
+</div>
+<div id="banner"></div>
+
+<style>
+#filters{position:fixed;top:120px;left:16px;z-index:100;display:flex;flex-direction:column;gap:5px}
+.lbtn{display:flex;align-items:center;gap:8px;padding:7px 12px;min-height:40px;border-radius:4px;border:1px solid rgba(255,255,255,.08);background:rgba(8,16,26,.85);font-size:11px;font-weight:500;color:rgba(255,255,255,.45);min-width:190px;position:relative;overflow:hidden;backdrop-filter:blur(10px);transition:all .2s;text-align:left}
+.lbtn::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
+.lbtn.active{color:#fff;border-color:rgba(255,255,255,.2);background:rgba(15,25,40,.95)}
+.lbtn .dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.lbtn .sub{display:block;font-size:9px;color:var(--dim)}
+.lbtn .n{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--accent)}
+@media(max-width:760px){#filters{top:auto;bottom:150px;left:8px;right:8px;flex-direction:row;overflow-x:auto}.lbtn{min-width:auto;flex:none}.lbtn .sub{display:none}}
+</style>
+<div id="filters"></div>
+
+<style>
+#stats{position:fixed;bottom:24px;left:16px;z-index:100;padding:13px 16px;min-width:210px}
+.srow{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:6px}
+.sl{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:2px}
+.sv{font-family:var(--mono);font-size:16px;color:var(--accent);line-height:1}
+.sv.danger{color:var(--danger)}.sv.success{color:var(--success)}
+.hubs{margin-top:10px;padding-top:9px;border-top:1px solid var(--pb)}
+.hubs button{display:flex;width:100%;align-items:center;gap:8px;background:none;border:0;padding:3px 0;font-size:12px;text-align:left}
+.hubs button:hover{color:#fff}
+.hubs .bar{height:3px;background:var(--accent);border-radius:2px;box-shadow:0 0 6px var(--accent)}
+.hubs em{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--dim);margin-left:auto}
+@media(max-width:760px){#stats{left:8px;right:8px;bottom:8px;padding:9px 12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px}.srow{margin:0;gap:6px}.sl{font-size:9px;letter-spacing:1px}.sv{font-size:14px}.hubs{display:none}}
+</style>
+<div id="stats" class="panel">
+  <div class="srow"><span class="sl" data-i="s_n"></span><span class="sv" id="sN">—</span></div>
+  <div class="srow"><span class="sl" data-i="s_e"></span><span class="sv" id="sE">—</span></div>
+  <div class="srow"><span class="sl" data-i="s_t"></span><span class="sv success" id="sT">—</span></div>
+  <div class="srow"><span class="sl" data-i="s_a"></span><span class="sv" id="sA">—</span></div>
+  <div class="srow"><span class="sl" data-i="s_c"></span><span class="sv" id="sC">—</span></div>
+  <div class="hubs"><div class="sl" style="margin-bottom:6px" data-i="s_hubs"></div><div id="hubList"></div></div>
+</div>
+
+<style>
+#legend{position:fixed;bottom:24px;right:16px;z-index:100;padding:11px 14px;font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:1px;display:grid;gap:6px}
+#legend div{display:flex;align-items:center;gap:8px}
+#legend svg{flex:none}
+@media(max-width:760px){#legend{display:none}}
+</style>
+<div id="legend" class="panel">
+  <div><svg width="18" height="12"><circle cx="9" cy="6" r="4" fill="#2B7BB8" stroke="#fff" stroke-opacity=".75" stroke-width="1.5"/></svg><span data-i="lg_node"></span></div>
+  <div><svg width="18" height="12"><circle cx="9" cy="6" r="5" fill="#fff" style="filter:drop-shadow(0 0 4px #00b4ff)"/></svg><span data-i="lg_tr"></span></div>
+  <div><svg width="18" height="12"><line x1="1" y1="6" x2="17" y2="6" stroke="#B6007A" stroke-width="3.5" stroke-linecap="round"/></svg><span data-i="lg_edge"></span></div>
+  <div id="legStops" style="display:none"><svg width="18" height="14"><rect x="1" y="1" width="16" height="12" rx="3" fill="#050a0f" stroke="#2B7BB8"/><text x="9" y="10.5" text-anchor="middle" fill="#fff" font-size="9" font-family="monospace">5</text></svg><span data-i="lg_stops"></span></div>
+  <div><svg width="18" height="12"><circle cx="5" cy="6" r="2" fill="#6f8ea4"/><circle cx="13" cy="6" r="5" fill="#6f8ea4"/></svg><span id="legSize"></span></div>
+</div>
+
+<style>
+.side{position:fixed;top:120px;right:16px;z-index:120;padding:18px 18px 16px;width:300px;display:none;max-height:calc(100vh - 230px);overflow-y:auto;animation:slide .18s ease}
+.side.show{display:block}
+@keyframes slide{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+.x{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--dim);font-size:16px;width:32px;height:32px}
+.x:hover{color:#fff}
+.itype{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:3px;margin-bottom:8px}
+.iname{font-size:19px;font-weight:700;color:#fff;line-height:1.2;padding-left:10px;border-left:3px solid var(--accent);margin-bottom:2px}
+.isub{font-size:12px;color:var(--dim);padding-left:13px;margin-bottom:10px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 4px}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:3px;font-family:var(--mono);font-size:10px;letter-spacing:1px;border:1px solid var(--c);color:#fff;background:color-mix(in srgb,var(--c) 22%,transparent);white-space:nowrap}
+button.chip{min-height:28px}
+button.chip:hover{background:color-mix(in srgb,var(--c) 45%,transparent)}
+.idiv{height:1px;background:var(--pb);margin:10px 0}
+.irow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:7px}
+.ik{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:1px}
+.iv{font-family:var(--mono);font-size:12px;color:var(--text);text-align:right}
+.iv.success{color:var(--success)}.iv.warn{color:var(--warn)}
+.meter{height:3px;background:rgba(255,255,255,.06);border-radius:2px;margin:-2px 0 9px}
+.meter i{display:block;height:100%;background:var(--accent);border-radius:2px;box-shadow:0 0 6px var(--accent)}
+.wide{width:100%;margin-top:12px}
+.chain{list-style:none;margin-top:6px;font-size:12px}
+.chain li{display:flex;align-items:center;gap:8px;padding:3px 0 3px 10px;border-left:3px solid var(--c);margin-left:4px}
+.chain li small{color:var(--dim);font-size:11px}
+@media(max-width:760px){.side{top:auto;bottom:8px;left:8px;right:8px;width:auto;max-height:58vh}}
+</style>
+<div id="info" class="panel side" role="dialog" aria-live="polite">
+  <button class="x" id="infoX" aria-label="Close">✕</button>
+  <div id="infoBody"></div>
+</div>
+
+<style>
+#plan{width:340px}
+.pfield{position:relative;margin-top:6px}
+.pfield label{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:2px;margin-bottom:4px}
+.pfield label i{width:9px;height:9px;border-radius:50%;flex:none}
+.pin{font-size:16px;padding:9px 12px}
+.pin.ok{border-color:rgba(0,230,118,.5)}
+.pfield .drop{position:absolute;left:0;right:0;z-index:5}
+#swap{display:block;margin:6px auto 0;width:44px;min-height:30px;padding:2px}
+#pGo{width:100%;margin-top:12px;min-height:42px;font-size:12px;color:var(--bg);background:var(--success);border-color:var(--success);font-weight:700}
+#pGo:hover{background:#4dffa0;color:var(--bg)}
+.phint{font-size:12px;color:var(--dim);margin-top:8px;line-height:1.55}
+.perr{font-size:13px;color:var(--danger);margin-top:10px}
+.psum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 12px}
+.psum div{border:1px solid var(--pb);border-radius:6px;padding:8px 10px}
+.psum b{display:block;font-family:var(--display);font-size:30px;color:#fff;letter-spacing:2px;line-height:1}
+.psum div.w b{color:var(--warn)}
+.psum span{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:1px}
+.steps{list-style:none;position:relative}
+.steps li{position:relative;padding:0 0 12px 26px}
+.steps li::before{content:'';position:absolute;left:8px;top:16px;bottom:-2px;width:3px;background:var(--c,var(--pb));border-radius:2px}
+.steps li:last-child::before{display:none}
+.steps .ic{position:absolute;left:0;top:1px;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;font-size:10px;color:var(--bg);font-weight:700;background:var(--success)}
+.steps .xf .ic{background:var(--warn)}
+.steps .st{font-size:15px;font-weight:700;color:#fff;line-height:1.3}
+.steps .ln{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:5px;font-size:12px;color:var(--text)}
+.steps .meta{font-size:12px;color:var(--dim);margin-top:3px;line-height:1.5}
+.steps .xftxt{font-size:12px;color:var(--warn);font-family:var(--mono);letter-spacing:1px}
+details{margin-top:4px}
+summary{font-family:var(--mono);font-size:10px;letter-spacing:2px;color:var(--accent);cursor:pointer;padding:6px 0;list-style:none}
+summary::-webkit-details-marker{display:none}
+#plan{max-height:calc(100vh - 140px)}
+body.planning #legend{display:none}
+@media(max-width:760px){#plan{width:auto;max-height:58vh}}
+</style>
+<div id="plan" class="panel side" role="dialog" aria-labelledby="pTitle">
+  <button class="x" id="planX" aria-label="Close">✕</button>
+  <div class="itype" data-i="p_type"></div>
+  <div class="iname" id="pTitle" data-i="p_title"></div>
+  <div class="pfield">
+    <label for="pFrom"><i style="background:var(--success)"></i><span data-i="p_from"></span></label>
+    <input class="pin" id="pFrom" type="text" autocomplete="off" data-ph="p_ph">
+    <div class="panel drop" id="dFrom"></div>
+  </div>
+  <button class="tbtn" id="swap" aria-label="Swap">⇅</button>
+  <div class="pfield">
+    <label for="pTo"><i style="background:var(--danger)"></i><span data-i="p_to"></span></label>
+    <input class="pin" id="pTo" type="text" autocomplete="off" data-ph="p_ph">
+    <div class="panel drop" id="dTo"></div>
+  </div>
+  <button class="tbtn" id="pGo" data-i="p_go"></button>
+  <div class="phint" id="pHint" data-i="p_hint"></div>
+  <div id="pOut"></div>
+</div>
+
+<style>
+#story{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:140;width:min(540px,calc(100vw - 32px));padding:16px 18px;display:none;animation:rise .25s ease}
+#story.show{display:block}
+@keyframes rise{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+#story .step{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:3px}
+#story h2{font-size:20px;color:#fff;margin:4px 0 6px;line-height:1.3;padding-left:10px;border-left:3px solid var(--accent)}
+#story p{font-size:14px;line-height:1.65}
+#story strong{color:#fff}
+#story nav{display:flex;align-items:center;gap:8px;margin-top:12px}
+#story .dots{display:flex;gap:6px;margin-right:auto}
+#story .dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.15)}
+#story .dots i.on{background:var(--accent);box-shadow:0 0 6px var(--accent)}
+body.storying #stats,body.storying #legend,body.storying #filters,body.storying #search{display:none}
+@media(max-width:760px){#story{bottom:8px}#story h2{font-size:17px}#story p{font-size:13px}}
+</style>
+<div id="story" class="panel" role="dialog" aria-live="polite">
+  <div class="step" id="stStep"></div>
+  <h2 id="stTitle"></h2>
+  <p id="stBody"></p>
+  <nav><div class="dots" id="stDots"></div><button class="tbtn" id="stBack"></button><button class="tbtn" id="stNext"></button><button class="tbtn" id="stExit" aria-label="Exit">✕</button></nav>
+</div>
+
+<style>
+#rank{position:fixed;top:120px;left:16px;bottom:24px;z-index:115;width:330px;display:none;flex-direction:column;padding:14px 0 0}
+#rank.show{display:flex}
+body.ranking #filters,body.ranking #stats{display:none}
+#rank .rh{display:flex;align-items:center;justify-content:space-between;padding:0 14px 10px}
+#rank .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:0 14px 10px;border-bottom:1px solid var(--pb)}
+#rank .tabs .tbtn{padding:4px;font-size:10px;letter-spacing:1px;white-space:normal}
+#rlist{overflow-y:auto;flex:1;padding:4px 0}
+#rlist button{display:grid;grid-template-columns:28px minmax(0,1fr) 60px;align-items:center;column-gap:8px;row-gap:3px;width:100%;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.04);padding:7px 14px;min-height:44px;text-align:left}
+#rlist button:hover,#rlist button:focus{background:rgba(0,180,255,.08)}
+#rlist .r{font-family:var(--mono);font-size:11px;color:var(--dim)}
+#rlist .nm{font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rlist .nm i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:3px;vertical-align:1px}
+#rlist .nm small{color:var(--dim);font-size:11px;margin-left:6px}
+#rlist .v{font-family:var(--mono);font-size:12px;color:var(--accent);text-align:right}
+#rlist .bar{grid-column:2/4;height:2px;border-radius:2px;opacity:.8}
+@media(max-width:760px){#rank{top:146px;left:8px;right:8px;bottom:8px;width:auto}}
+</style>
+<div id="rank" class="panel">
+  <div class="rh"><span class="sl" data-i="r_title"></span><button class="tbtn" id="rankX" aria-label="Close">✕</button></div>
+  <div class="tabs"><button class="tbtn act" data-k="btw" data-i="m_btw"></button><button class="tbtn" data-k="deg" data-i="m_deg"></button><button class="tbtn" data-k="clo" data-i="m_clo"></button></div>
+  <div id="rlist"></div>
+</div>
+
+<style>
+#tip{position:fixed;z-index:130;pointer-events:none;display:none;padding:8px 11px;font-size:12px;box-shadow:0 8px 32px rgba(0,0,0,.55)}
+#tip b{color:#fff;display:block}
+#tip span{color:var(--dim);font-family:var(--mono);font-size:11px}
+</style>
+<div id="tip" class="panel"></div>
+
+<style>
+#about{position:fixed;inset:0;z-index:1000;background:rgba(2,6,12,.82);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px}
+#about.show{display:flex}
+#amodal{position:relative;width:min(680px,100%);max-height:88vh;overflow-y:auto;padding:28px 28px 24px;border-radius:10px;box-shadow:0 20px 70px rgba(0,0,0,.7),0 0 60px rgba(0,180,255,.08)}
+#aX{position:absolute;top:12px;right:14px;background:none;border:0;color:var(--dim);font-size:18px;width:36px;height:36px}
+#aX:hover{color:#fff}
+.at{font-family:var(--display);font-size:34px;letter-spacing:6px;color:#fff;line-height:1;text-shadow:0 0 30px rgba(0,180,255,.5)}
+.as{font-size:12px;color:var(--dim);margin-top:8px;padding-bottom:16px;border-bottom:1px solid var(--pb);margin-bottom:18px}
+.card{background:rgba(8,16,26,.6);border:1px solid rgba(255,255,255,.07);border-radius:8px;padding:14px 16px;margin-bottom:12px;transition:border-color .2s}
+.card:hover{border-color:rgba(0,180,255,.35)}
+.card h3{font-family:var(--mono);font-size:11px;color:var(--accent);letter-spacing:2px;font-weight:400;margin-bottom:6px}
+.card p{font-size:14px;line-height:1.7}
+.card p+p{margin-top:6px}
+.card strong{color:#fff}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:12px}
+.big div{border:1px solid var(--pb);border-radius:6px;padding:10px 12px}
+.big b{display:block;font-family:var(--display);font-size:34px;color:#fff;letter-spacing:2px;line-height:1}
+.big span{font-size:12px;color:var(--dim)}
+.member{display:flex;align-items:center;gap:16px}
+.av{width:56px;height:56px;border-radius:50%;border:2px solid rgba(0,180,255,.4);box-shadow:0 0 18px rgba(0,180,255,.2);display:grid;place-items:center;font-family:var(--display);font-size:24px;color:#fff;letter-spacing:2px;flex:none}
+html[lang=ja] [data-l=en],html[lang=en] [data-l=ja]{display:none}
+</style>
+<div id="about">
+  <div id="amodal" class="panel">
+    <button id="aX" aria-label="Close">✕</button>
+    <div class="at" data-i="b_about"></div>
+    <div data-l="en">
+      <div class="as">都営地下鉄ネットワーク分析 — Network graph homework, built from TOEI LIVE data</div>
+      <div class="big"><div><b>99</b><span>stations (nodes)</span></div><div><b>103</b><span>links (edges)</span></div><div><b>7</b><span>transfer stations</span></div><div><b>15</b><span>pieces without them</span></div></div>
+      <div class="card"><h3>QUESTION</h3><p>Which stations hold the Toei subway network together?</p></div>
+      <div class="card"><h3>FINDING</h3><p>Only <strong>7 of 99 stations</strong> connect two lines, but <strong>Kasuga, Jimbocho and Morishita</strong> lie on the most shortest paths. Removing all 7 transfer stations breaks the network into <strong>15 pieces</strong> and makes <strong>91% of trips</strong> impossible.</p><p>Hakusan, Sengoku and Sugamo also rank high despite having one line: every trip to the long northern Mita Line branch must pass through them.</p></div>
+      <div class="card"><h3>NODES &amp; EDGES</h3><p><strong>Node</strong> = a station on the Asakusa, Mita, Shinjuku or Ōedo line. Stations with the same name on two lines are one node. <strong>Edge</strong> = two stations next to each other on a line, coloured by line.</p><p><strong>Simple view</strong> keeps only transfer stations, line ends and the Tochomae junction; each edge shows how many stops lie between them.</p><p><strong>Betweenness</strong> = share of all shortest station-to-station routes that pass through a station.</p></div>
+      <div class="card"><h3>ROUTE PLANNER</h3><p>Finds the route with the fewest stops, counting each transfer as 3 extra stops, so a slightly longer ride with no change wins over a short ride with extra changes. Toei lines only; timetables and through-services to other companies are not included.</p></div>
+      <div class="card"><h3>DATA</h3><p>Station order from the Public Transportation Open Data Center (ODPT), Toei Station and Railway datasets (api.odpt.org), as used in the TOEI LIVE project. Toei-only: Tokyo Metro and JR transfers are not included. The layout shows connections, not geography. Metrics calculated with NetworkX; drawn with D3.js.</p></div>
+    </div>
+    <div data-l="ja">
+      <div class="as">都営地下鉄ネットワーク分析 — TOEI LIVEのデータを使ったネットワークグラフ課題</div>
+      <div class="big"><div><b>99</b><span>駅（ノード）</span></div><div><b>103</b><span>区間（エッジ）</span></div><div><b>7</b><span>乗換駅</span></div><div><b>15</b><span>乗換駅なしでの分断数</span></div></div>
+      <div class="card"><h3>問い</h3><p>都営地下鉄のネットワークをつないでいるのはどの駅か？</p></div>
+      <div class="card"><h3>発見</h3><p>99駅のうち路線をまたぐ乗換駅は<strong>わずか7駅</strong>。中でも<strong>春日・神保町・森下</strong>は最も多くの最短経路の上にある。乗換駅7駅をすべて取り除くと、ネットワークは<strong>15個に分断</strong>され、<strong>移動の91%</strong>ができなくなる。</p><p>白山・千石・巣鴨は三田線だけの駅だが、北側の長い区間へ向かう移動はすべてここを通るため、上位に入る。</p></div>
+      <div class="card"><h3>ノードとエッジ</h3><p><strong>ノード</strong>＝浅草線・三田線・新宿線・大江戸線の駅。2路線で同じ名前の駅は1つのノードにまとめた。<strong>エッジ</strong>＝同じ路線で隣り合う2駅（路線の色で表示）。</p><p><strong>シンプル表示</strong>は乗換駅・終点・都庁前の分岐だけを残し、エッジの数字は間の駅数を示す。</p><p><strong>媒介中心性</strong>＝すべての駅間の最短経路のうち、その駅を通る割合。</p></div>
+      <div class="card"><h3>乗換案内</h3><p>乗換1回を3駅分として数え、最も駅数の少ない経路を探す。そのため、乗換が多い短い経路より、乗換なしの少し長い経路が選ばれることがある。都営線のみ対象で、時刻表や他社線への直通運転は含まない。</p></div>
+      <div class="card"><h3>データ</h3><p>駅の順序は公共交通オープンデータセンター（ODPT）の都営 Station・Railway データ（api.odpt.org）を使用。TOEI LIVEプロジェクトと同じデータ。都営線のみで、東京メトロやJRとの乗換は含まない。配置はつながりを表し、実際の地理ではない。指標はNetworkXで計算し、D3.jsで描画。</p></div>
+    </div>
+    <div class="card member"><div class="av">EM</div><div><div style="font-size:18px;font-weight:700;color:#fff">Edwin Montella</div><div style="font-family:var(--mono);font-size:11px;color:var(--accent);letter-spacing:2px">DATA · DEVELOPMENT</div></div></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script>
+{
+const DATA = {"nodes":[{"id":"Nishi-magome","jp":"西馬込","codes":["A01"],"lines":["A"],"x":0.792,"y":-0.5855,"deg":1,"btw":0.0,"clo":0.0632,"rank":94},{"id":"Magome","jp":"馬込","codes":["A02"],"lines":["A"],"x":0.7496,"y":-0.5586,"deg":2,"btw":0.0204,"clo":0.0674,"rank":88},{"id":"Nakanobu","jp":"中延","codes":["A03"],"lines":["A"],"x":0.7058,"y":-0.5305,"deg":2,"btw":0.0404,"clo":0.0721,"rank":82},{"id":"Togoshi","jp":"戸越","codes":["A04"],"lines":["A"],"x":0.6608,"y":-0.5003,"deg":2,"btw":0.06,"clo":0.0774,"rank":74},{"id":"Gotanda","jp":"五反田","codes":["A05"],"lines":["A"],"x":0.6153,"y":-0.4663,"deg":2,"btw":0.0791,"clo":0.0834,"rank":67},{"id":"Takanawadai","jp":"高輪台","codes":["A06"],"lines":["A"],"x":0.5703,"y":-0.4256,"deg":2,"btw":0.0978,"clo":0.0902,"rank":51},{"id":"Sengakuji","jp":"泉岳寺","codes":["A07"],"lines":["A"],"x":0.5275,"y":-0.3742,"deg":2,"btw":0.1161,"clo":0.0981,"rank":37},{"id":"Mita","jp":"三田","codes":["A08","I04"],"lines":["A","I"],"x":0.4945,"y":-0.3032,"deg":4,"btw":0.2428,"clo":0.1072,"rank":5},{"id":"Daimon","jp":"大門","codes":["A09","E20"],"lines":["A","E"],"x":0.4367,"y":-0.3229,"deg":4,"btw":0.242,"clo":0.1086,"rank":6},{"id":"Shimbashi","jp":"新橋","codes":["A10"],"lines":["A"],"x":0.3709,"y":-0.3616,"deg":2,"btw":0.0654,"clo":0.1007,"rank":73},{"id":"Higashi-ginza","jp":"東銀座","codes":["A11"],"lines":["A"],"x":0.2908,"y":-0.4188,"deg":2,"btw":0.0573,"clo":0.0968,"rank":79},{"id":"Takaracho","jp":"宝町","codes":["A12"],"lines":["A"],"x":0.194,"y":-0.4549,"deg":2,"btw":0.0565,"clo":0.0965,"rank":81},{"id":"Nihombashi","jp":"日本橋","codes":["A13"],"lines":["A"],"x":0.0878,"y":-0.4622,"deg":2,"btw":0.0573,"clo":0.0968,"rank":80},{"id":"Ningyocho","jp":"人形町","codes":["A14"],"lines":["A"],"x":-0.022,"y":-0.4394,"deg":2,"btw":0.0599,"clo":0.098,"rank":78},{"id":"Higashi-nihombashi","jp":"東日本橋","codes":["A15"],"lines":["A"],"x":-0.1367,"y":-0.3922,"deg":2,"btw":0.0657,"clo":0.1008,"rank":72},{"id":"Asakusabashi","jp":"浅草橋","codes":["A16"],"lines":["A"],"x":-0.2608,"y":-0.3255,"deg":2,"btw":0.0748,"clo":0.1055,"rank":71},{"id":"Kuramae","jp":"蔵前","codes":["A17","E11"],"lines":["A","E"],"x":-0.3539,"y":-0.2792,"deg":4,"btw":0.2168,"clo":0.1111,"rank":9},{"id":"Asakusa","jp":"浅草","codes":["A18"],"lines":["A"],"x":-0.4373,"y":-0.2797,"deg":2,"btw":0.0404,"clo":0.1005,"rank":83},{"id":"Honjo-azumabashi","jp":"本所吾妻橋","codes":["A19"],"lines":["A"],"x":-0.5105,"y":-0.2827,"deg":2,"btw":0.0204,"clo":0.0916,"rank":89},{"id":"Oshiage","jp":"押上","codes":["A20"],"lines":["A"],"x":-0.5767,"y":-0.2886,"deg":1,"btw":0.0,"clo":0.084,"rank":95},{"id":"Meguro","jp":"目黒","codes":["I01"],"lines":["I"],"x":0.6997,"y":-0.2383,"deg":1,"btw":0.0,"clo":0.0817,"rank":96},{"id":"Shirokanedai","jp":"白金台","codes":["I02"],"lines":["I"],"x":0.6355,"y":-0.2514,"deg":2,"btw":0.0204,"clo":0.0889,"rank":90},{"id":"Shirokane-takanawa","jp":"白金高輪","codes":["I03"],"lines":["I"],"x":0.5661,"y":-0.2713,"deg":2,"btw":0.0404,"clo":0.0973,"rank":84},{"id":"Shibakoen","jp":"芝公園","codes":["I05"],"lines":["I"],"x":0.4469,"y":-0.2294,"deg":2,"btw":0.1203,"clo":0.1043,"rank":36},{"id":"Onarimon","jp":"御成門","codes":["I06"],"lines":["I"],"x":0.3923,"y":-0.1604,"deg":2,"btw":0.1215,"clo":0.1049,"rank":33},{"id":"Uchisaiwaicho","jp":"内幸町","codes":["I07"],"lines":["I"],"x":0.3234,"y":-0.0997,"deg":2,"btw":0.129,"clo":0.1091,"rank":30},{"id":"Hibiya","jp":"日比谷","codes":["I08"],"lines":["I"],"x":0.24,"y":-0.0394,"deg":2,"btw":0.1375,"clo":0.1142,"rank":25},{"id":"Otemachi","jp":"大手町","codes":["I09"],"lines":["I"],"x":0.1332,"y":0.0392,"deg":2,"btw":0.1467,"clo":0.1204,"rank":24},{"id":"Jimbocho","jp":"神保町","codes":["I10","S06"],"lines":["I","S"],"x":-0.0358,"y":0.1314,"deg":4,"btw":0.2989,"clo":0.1279,"rank":2},{"id":"Suidobashi","jp":"水道橋","codes":["I11"],"lines":["I"],"x":-0.1663,"y":0.1773,"deg":2,"btw":0.1732,"clo":0.1231,"rank":15},{"id":"Kasuga","jp":"春日","codes":["I12","E07"],"lines":["I","E"],"x":-0.2664,"y":0.2024,"deg":4,"btw":0.375,"clo":0.1228,"rank":1},{"id":"Hakusan","jp":"白山","codes":["I13"],"lines":["I"],"x":-0.3438,"y":0.2445,"deg":2,"btw":0.2474,"clo":0.113,"rank":4},{"id":"Sengoku","jp":"千石","codes":["I14"],"lines":["I"],"x":-0.4096,"y":0.287,"deg":2,"btw":0.2325,"clo":0.1045,"rank":7},{"id":"Sugamo","jp":"巣鴨","codes":["I15"],"lines":["I"],"x":-0.4682,"y":0.3272,"deg":2,"btw":0.2171,"clo":0.0969,"rank":8},{"id":"Nishi-sugamo","jp":"西巣鴨","codes":["I16"],"lines":["I"],"x":-0.5224,"y":0.3648,"deg":2,"btw":0.2013,"clo":0.0902,"rank":11},{"id":"Shin-itabashi","jp":"新板橋","codes":["I17"],"lines":["I"],"x":-0.5735,"y":0.4002,"deg":2,"btw":0.1851,"clo":0.0843,"rank":13},{"id":"Itabashi-kuyakushomae","jp":"板橋区役所前","codes":["I18"],"lines":["I"],"x":-0.6223,"y":0.4335,"deg":2,"btw":0.1685,"clo":0.0789,"rank":16},{"id":"Itabashi-honcho","jp":"板橋本町","codes":["I19"],"lines":["I"],"x":-0.6692,"y":0.4652,"deg":2,"btw":0.1515,"clo":0.0741,"rank":21},{"id":"Motohasunuma","jp":"本蓮沼","codes":["I20"],"lines":["I"],"x":-0.7145,"y":0.4954,"deg":2,"btw":0.134,"clo":0.0697,"rank":26},{"id":"Shimura-sakaue","jp":"志村坂上","codes":["I21"],"lines":["I"],"x":-0.7585,"y":0.5245,"deg":2,"btw":0.1161,"clo":0.0657,"rank":38},{"id":"Shimura-sanchome","jp":"志村三丁目","codes":["I22"],"lines":["I"],"x":-0.8012,"y":0.5525,"deg":2,"btw":0.0978,"clo":0.0621,"rank":52},{"id":"Hasune","jp":"蓮根","codes":["I23"],"lines":["I"],"x":-0.8428,"y":0.5797,"deg":2,"btw":0.0791,"clo":0.0588,"rank":68},{"id":"Nishidai","jp":"西台","codes":["I24"],"lines":["I"],"x":-0.8834,"y":0.6061,"deg":2,"btw":0.06,"clo":0.0557,"rank":75},{"id":"Takashimadaira","jp":"高島平","codes":["I25"],"lines":["I"],"x":-0.9231,"y":0.6318,"deg":2,"btw":0.0404,"clo":0.0529,"rank":85},{"id":"Shin-takashimadaira","jp":"新高島平","codes":["I26"],"lines":["I"],"x":-0.962,"y":0.6569,"deg":2,"btw":0.0204,"clo":0.0504,"rank":91},{"id":"Nishi-takashimadaira","jp":"西高島平","codes":["I27"],"lines":["I"],"x":-1.0,"y":0.6815,"deg":1,"btw":0.0,"clo":0.048,"rank":97},{"id":"Shinjuku","jp":"新宿","codes":["S01","E27"],"lines":["S","E"],"x":0.3801,"y":0.3814,"deg":3,"btw":0.1902,"clo":0.1027,"rank":12},{"id":"Shinjuku-sanchome","jp":"新宿三丁目","codes":["S02"],"lines":["S"],"x":0.3071,"y":0.3583,"deg":2,"btw":0.1078,"clo":0.1037,"rank":46},{"id":"Akebonobashi","jp":"曙橋","codes":["S03"],"lines":["S"],"x":0.2238,"y":0.3347,"deg":2,"btw":0.1131,"clo":0.1065,"rank":42},{"id":"Ichigaya","jp":"市ヶ谷","codes":["S04"],"lines":["S"],"x":0.1431,"y":0.2901,"deg":2,"btw":0.1225,"clo":0.1121,"rank":31},{"id":"Kudanshita","jp":"九段下","codes":["S05"],"lines":["S"],"x":0.0615,"y":0.2246,"deg":2,"btw":0.1337,"clo":0.1194,"rank":29},{"id":"Ogawamachi","jp":"小川町","codes":["S07"],"lines":["S"],"x":-0.1217,"y":-0.0366,"deg":2,"btw":0.1058,"clo":0.1201,"rank":49},{"id":"Iwamotocho","jp":"岩本町","codes":["S08"],"lines":["S"],"x":-0.161,"y":-0.1668,"deg":2,"btw":0.0976,"clo":0.1146,"rank":55},{"id":"Bakuro-yokoyama","jp":"馬喰横山","codes":["S09"],"lines":["S"],"x":-0.186,"y":-0.2714,"deg":2,"btw":0.0909,"clo":0.1105,"rank":58},{"id":"Hamacho","jp":"浜町","codes":["S10"],"lines":["S"],"x":-0.2042,"y":-0.3714,"deg":2,"btw":0.0877,"clo":0.1086,"rank":61},{"id":"Morishita","jp":"森下","codes":["S11","E13"],"lines":["S","E"],"x":-0.2316,"y":-0.4463,"deg":4,"btw":0.2543,"clo":0.111,"rank":3},{"id":"Kikukawa","jp":"菊川","codes":["S12"],"lines":["S"],"x":-0.2821,"y":-0.5037,"deg":2,"btw":0.1685,"clo":0.1019,"rank":17},{"id":"Sumiyoshi","jp":"住吉","codes":["S13"],"lines":["S"],"x":-0.3233,"y":-0.5583,"deg":2,"btw":0.1515,"clo":0.094,"rank":22},{"id":"Nishi-ojima","jp":"西大島","codes":["S14"],"lines":["S"],"x":-0.3597,"y":-0.6099,"deg":2,"btw":0.134,"clo":0.087,"rank":27},{"id":"Ojima","jp":"大島","codes":["S15"],"lines":["S"],"x":-0.3932,"y":-0.6589,"deg":2,"btw":0.1161,"clo":0.0809,"rank":39},{"id":"Higashi-ojima","jp":"東大島","codes":["S16"],"lines":["S"],"x":-0.4245,"y":-0.7059,"deg":2,"btw":0.0978,"clo":0.0755,"rank":53},{"id":"Funabori","jp":"船堀","codes":["S17"],"lines":["S"],"x":-0.4539,"y":-0.7514,"deg":2,"btw":0.0791,"clo":0.0707,"rank":69},{"id":"Ichinoe","jp":"一之江","codes":["S18"],"lines":["S"],"x":-0.4817,"y":-0.7957,"deg":2,"btw":0.06,"clo":0.0663,"rank":76},{"id":"Mizue","jp":"瑞江","codes":["S19"],"lines":["S"],"x":-0.5081,"y":-0.839,"deg":2,"btw":0.0404,"clo":0.0624,"rank":86},{"id":"Shinozaki","jp":"篠崎","codes":["S20"],"lines":["S"],"x":-0.5333,"y":-0.8813,"deg":2,"btw":0.0204,"clo":0.0588,"rank":92},{"id":"Motoyawata","jp":"本八幡","codes":["S21"],"lines":["S"],"x":-0.5574,"y":-0.9226,"deg":1,"btw":0.0,"clo":0.0556,"rank":98},{"id":"Tochomae","jp":"都庁前","codes":["E28"],"lines":["E"],"x":0.3371,"y":0.474,"deg":3,"btw":0.2109,"clo":0.0986,"rank":10},{"id":"Shinjuku-nishiguchi","jp":"新宿西口","codes":["E01"],"lines":["E"],"x":0.2379,"y":0.5232,"deg":2,"btw":0.0863,"clo":0.0954,"rank":62},{"id":"Higashi-shinjuku","jp":"東新宿","codes":["E02"],"lines":["E"],"x":0.132,"y":0.5429,"deg":2,"btw":0.0858,"clo":0.0957,"rank":63},{"id":"Wakamatsu-kawada","jp":"若松河田","codes":["E03"],"lines":["E"],"x":0.0273,"y":0.5272,"deg":2,"btw":0.0904,"clo":0.0973,"rank":59},{"id":"Ushigome-yanagicho","jp":"牛込柳町","codes":["E04"],"lines":["E"],"x":-0.0647,"y":0.4786,"deg":2,"btw":0.0986,"clo":0.1017,"rank":50},{"id":"Ushigome-kagurazaka","jp":"牛込神楽坂","codes":["E05"],"lines":["E"],"x":-0.1424,"y":0.4058,"deg":2,"btw":0.1093,"clo":0.1075,"rank":44},{"id":"Iidabashi","jp":"飯田橋","codes":["E06"],"lines":["E"],"x":-0.2079,"y":0.3128,"deg":2,"btw":0.1207,"clo":0.1142,"rank":34},{"id":"Hongo-sanchome","jp":"本郷三丁目","codes":["E08"],"lines":["E"],"x":-0.3363,"y":0.0844,"deg":2,"btw":0.1742,"clo":0.1174,"rank":14},{"id":"Ueno-okachimachi","jp":"上野御徒町","codes":["E09"],"lines":["E"],"x":-0.3768,"y":-0.038,"deg":2,"btw":0.1677,"clo":0.1132,"rank":19},{"id":"Shin-okachimachi","jp":"新御徒町","codes":["E10"],"lines":["E"],"x":-0.3781,"y":-0.1615,"deg":2,"btw":0.1646,"clo":0.1112,"rank":20},{"id":"Ryogoku","jp":"両国","codes":["E12"],"lines":["E"],"x":-0.32,"y":-0.3764,"deg":2,"btw":0.1204,"clo":0.1079,"rank":35},{"id":"Kiyosumi-shirakawa","jp":"清澄白河","codes":["E14"],"lines":["E"],"x":-0.131,"y":-0.5083,"deg":2,"btw":0.0971,"clo":0.1054,"rank":56},{"id":"Monzen-nakacho","jp":"門前仲町","codes":["E15"],"lines":["E"],"x":-0.0262,"y":-0.5526,"deg":2,"btw":0.0893,"clo":0.1007,"rank":60},{"id":"Tsukishima","jp":"月島","codes":["E16"],"lines":["E"],"x":0.0857,"y":-0.5681,"deg":2,"btw":0.0849,"clo":0.0992,"rank":64},{"id":"Kachidoki","jp":"勝どき","codes":["E17"],"lines":["E"],"x":0.1984,"y":-0.5538,"deg":2,"btw":0.083,"clo":0.0983,"rank":66},{"id":"Tsukiji-shijo","jp":"築地市場","codes":["E18"],"lines":["E"],"x":0.3033,"y":-0.5068,"deg":2,"btw":0.0849,"clo":0.0983,"rank":65},{"id":"Shiodome","jp":"汐留","codes":["E19"],"lines":["E"],"x":0.3865,"y":-0.4266,"deg":2,"btw":0.092,"clo":0.1027,"rank":57},{"id":"Akabanebashi","jp":"赤羽橋","codes":["E21"],"lines":["E"],"x":0.4992,"y":-0.2045,"deg":2,"btw":0.1219,"clo":0.1029,"rank":32},{"id":"Azabu-juban","jp":"麻布十番","codes":["E22"],"lines":["E"],"x":0.5473,"y":-0.0949,"deg":2,"btw":0.1118,"clo":0.098,"rank":43},{"id":"Roppongi","jp":"六本木","codes":["E23"],"lines":["E"],"x":0.571,"y":0.0132,"deg":2,"btw":0.1064,"clo":0.0955,"rank":47},{"id":"Aoyama-itchome","jp":"青山一丁目","codes":["E24"],"lines":["E"],"x":0.5633,"y":0.1208,"deg":2,"btw":0.106,"clo":0.0953,"rank":48},{"id":"Kokuritsu-kyogijo","jp":"国立競技場","codes":["E25"],"lines":["E"],"x":0.5267,"y":0.2215,"deg":2,"btw":0.1079,"clo":0.0955,"rank":45},{"id":"Yoyogi","jp":"代々木","codes":["E26"],"lines":["E"],"x":0.4626,"y":0.3074,"deg":2,"btw":0.1135,"clo":0.0988,"rank":41},{"id":"Nishi-shinjuku-gochome","jp":"西新宿五丁目","codes":["E29"],"lines":["E"],"x":0.382,"y":0.5261,"deg":2,"btw":0.1685,"clo":0.0913,"rank":18},{"id":"Nakano-sakaue","jp":"中野坂上","codes":["E30"],"lines":["E"],"x":0.4175,"y":0.5777,"deg":2,"btw":0.1515,"clo":0.0849,"rank":23},{"id":"Higashi-nakano","jp":"東中野","codes":["E31"],"lines":["E"],"x":0.4508,"y":0.6263,"deg":2,"btw":0.134,"clo":0.0792,"rank":28},{"id":"Nakai","jp":"中井","codes":["E32"],"lines":["E"],"x":0.4835,"y":0.6721,"deg":2,"btw":0.1161,"clo":0.0741,"rank":40},{"id":"Ochiai-minami-nagasaki","jp":"落合南長崎","codes":["E33"],"lines":["E"],"x":0.5157,"y":0.7154,"deg":2,"btw":0.0978,"clo":0.0696,"rank":54},{"id":"Shin-egota","jp":"新江古田","codes":["E34"],"lines":["E"],"x":0.5476,"y":0.7568,"deg":2,"btw":0.0791,"clo":0.0654,"rank":70},{"id":"Nerima","jp":"練馬","codes":["E35"],"lines":["E"],"x":0.5791,"y":0.7966,"deg":2,"btw":0.06,"clo":0.0617,"rank":77},{"id":"Toshimaen","jp":"豊島園","codes":["E36"],"lines":["E"],"x":0.6101,"y":0.8349,"deg":2,"btw":0.0404,"clo":0.0583,"rank":87},{"id":"Nerima-kasugacho","jp":"練馬春日町","codes":["E37"],"lines":["E"],"x":0.6406,"y":0.872,"deg":2,"btw":0.0204,"clo":0.0551,"rank":93},{"id":"Hikarigaoka","jp":"光が丘","codes":["E38"],"lines":["E"],"x":0.6707,"y":0.9079,"deg":1,"btw":0.0,"clo":0.0523,"rank":99}],"edges":[["Nishi-magome","Magome","A"],["Magome","Nakanobu","A"],["Nakanobu","Togoshi","A"],["Togoshi","Gotanda","A"],["Gotanda","Takanawadai","A"],["Takanawadai","Sengakuji","A"],["Sengakuji","Mita","A"],["Mita","Daimon","A"],["Daimon","Shimbashi","A"],["Shimbashi","Higashi-ginza","A"],["Higashi-ginza","Takaracho","A"],["Takaracho","Nihombashi","A"],["Nihombashi","Ningyocho","A"],["Ningyocho","Higashi-nihombashi","A"],["Higashi-nihombashi","Asakusabashi","A"],["Asakusabashi","Kuramae","A"],["Kuramae","Asakusa","A"],["Asakusa","Honjo-azumabashi","A"],["Honjo-azumabashi","Oshiage","A"],["Meguro","Shirokanedai","I"],["Shirokanedai","Shirokane-takanawa","I"],["Shirokane-takanawa","Mita","I"],["Mita","Shibakoen","I"],["Shibakoen","Onarimon","I"],["Onarimon","Uchisaiwaicho","I"],["Uchisaiwaicho","Hibiya","I"],["Hibiya","Otemachi","I"],["Otemachi","Jimbocho","I"],["Jimbocho","Suidobashi","I"],["Suidobashi","Kasuga","I"],["Kasuga","Hakusan","I"],["Hakusan","Sengoku","I"],["Sengoku","Sugamo","I"],["Sugamo","Nishi-sugamo","I"],["Nishi-sugamo","Shin-itabashi","I"],["Shin-itabashi","Itabashi-kuyakushomae","I"],["Itabashi-kuyakushomae","Itabashi-honcho","I"],["Itabashi-honcho","Motohasunuma","I"],["Motohasunuma","Shimura-sakaue","I"],["Shimura-sakaue","Shimura-sanchome","I"],["Shimura-sanchome","Hasune","I"],["Hasune","Nishidai","I"],["Nishidai","Takashimadaira","I"],["Takashimadaira","Shin-takashimadaira","I"],["Shin-takashimadaira","Nishi-takashimadaira","I"],["Shinjuku","Shinjuku-sanchome","S"],["Shinjuku-sanchome","Akebonobashi","S"],["Akebonobashi","Ichigaya","S"],["Ichigaya","Kudanshita","S"],["Kudanshita","Jimbocho","S"],["Jimbocho","Ogawamachi","S"],["Ogawamachi","Iwamotocho","S"],["Iwamotocho","Bakuro-yokoyama","S"],["Bakuro-yokoyama","Hamacho","S"],["Hamacho","Morishita","S"],["Morishita","Kikukawa","S"],["Kikukawa","Sumiyoshi","S"],["Sumiyoshi","Nishi-ojima","S"],["Nishi-ojima","Ojima","S"],["Ojima","Higashi-ojima","S"],["Higashi-ojima","Funabori","S"],["Funabori","Ichinoe","S"],["Ichinoe","Mizue","S"],["Mizue","Shinozaki","S"],["Shinozaki","Motoyawata","S"],["Tochomae","Shinjuku-nishiguchi","E"],["Shinjuku-nishiguchi","Higashi-shinjuku","E"],["Higashi-shinjuku","Wakamatsu-kawada","E"],["Wakamatsu-kawada","Ushigome-yanagicho","E"],["Ushigome-yanagicho","Ushigome-kagurazaka","E"],["Ushigome-kagurazaka","Iidabashi","E"],["Iidabashi","Kasuga","E"],["Kasuga","Hongo-sanchome","E"],["Hongo-sanchome","Ueno-okachimachi","E"],["Ueno-okachimachi","Shin-okachimachi","E"],["Shin-okachimachi","Kuramae","E"],["Kuramae","Ryogoku","E"],["Ryogoku","Morishita","E"],["Morishita","Kiyosumi-shirakawa","E"],["Kiyosumi-shirakawa","Monzen-nakacho","E"],["Monzen-nakacho","Tsukishima","E"],["Tsukishima","Kachidoki","E"],["Kachidoki","Tsukiji-shijo","E"],["Tsukiji-shijo","Shiodome","E"],["Shiodome","Daimon","E"],["Daimon","Akabanebashi","E"],["Akabanebashi","Azabu-juban","E"],["Azabu-juban","Roppongi","E"],["Roppongi","Aoyama-itchome","E"],["Aoyama-itchome","Kokuritsu-kyogijo","E"],["Kokuritsu-kyogijo","Yoyogi","E"],["Yoyogi","Shinjuku","E"],["Shinjuku","Tochomae","E"],["Tochomae","Nishi-shinjuku-gochome","E"],["Nishi-shinjuku-gochome","Nakano-sakaue","E"],["Nakano-sakaue","Higashi-nakano","E"],["Higashi-nakano","Nakai","E"],["Nakai","Ochiai-minami-nagasaki","E"],["Ochiai-minami-nagasaki","Shin-egota","E"],["Shin-egota","Nerima","E"],["Nerima","Toshimaen","E"],["Toshimaen","Nerima-kasugacho","E"],["Nerima-kasugacho","Hikarigaoka","E"]],"simple":{"pos":{"Oshiage":[-0.6585,-0.184],"Kuramae":[-0.3512,-0.1361],"Tochomae":[0.1882,0.4839],"Kasuga":[-0.2205,0.2119],"Shinjuku":[0.2755,0.3339],"Hikarigaoka":[0.4241,1.0],"Jimbocho":[-0.0116,0.0718],"Nishi-takashimadaira":[-0.7622,0.7171],"Daimon":[0.2051,-0.1889],"Mita":[0.3561,-0.2331],"Morishita":[-0.2044,-0.3168],"Motoyawata":[-0.4627,-0.864],"Nishi-magome":[0.5624,-0.6873],"Meguro":[0.6598,-0.2084]},"edges":[["Oshiage","Kuramae","A",3,["Honjo-azumabashi","Asakusa"]],["Tochomae","Kasuga","E",7,["Shinjuku-nishiguchi","Higashi-shinjuku","Wakamatsu-kawada","Ushigome-yanagicho","Ushigome-kagurazaka","Iidabashi"]],["Tochomae","Shinjuku","E",1,[]],["Tochomae","Hikarigaoka","E",10,["Nishi-shinjuku-gochome","Nakano-sakaue","Higashi-nakano","Nakai","Ochiai-minami-nagasaki","Shin-egota","Nerima","Toshimaen","Nerima-kasugacho"]],["Kasuga","Jimbocho","I",2,["Suidobashi"]],["Kasuga","Nishi-takashimadaira","I",15,["Hakusan","Sengoku","Sugamo","Nishi-sugamo","Shin-itabashi","Itabashi-kuyakushomae","Itabashi-honcho","Motohasunuma","Shimura-sakaue","Shimura-sanchome","Hasune","Nishidai","Takashimadaira","Shin-takashimadaira"]],["Kasuga","Kuramae","E",4,["Hongo-sanchome","Ueno-okachimachi","Shin-okachimachi"]],["Shinjuku","Jimbocho","S",5,["Shinjuku-sanchome","Akebonobashi","Ichigaya","Kudanshita"]],["Shinjuku","Daimon","E",7,["Yoyogi","Kokuritsu-kyogijo","Aoyama-itchome","Roppongi","Azabu-juban","Akabanebashi"]],["Jimbocho","Mita","I",6,["Otemachi","Hibiya","Uchisaiwaicho","Onarimon","Shibakoen"]],["Jimbocho","Morishita","S",5,["Ogawamachi","Iwamotocho","Bakuro-yokoyama","Hamacho"]],["Morishita","Motoyawata","S",10,["Kikukawa","Sumiyoshi","Nishi-ojima","Ojima","Higashi-ojima","Funabori","Ichinoe","Mizue","Shinozaki"]],["Morishita","Kuramae","E",2,["Ryogoku"]],["Morishita","Daimon","E",7,["Kiyosumi-shirakawa","Monzen-nakacho","Tsukishima","Kachidoki","Tsukiji-shijo","Shiodome"]],["Nishi-magome","Mita","A",7,["Magome","Nakanobu","Togoshi","Gotanda","Takanawadai","Sengakuji"]],["Meguro","Mita","I",3,["Shirokanedai","Shirokane-takanawa"]],["Daimon","Mita","A",1,[]],["Daimon","Kuramae","A",8,["Shimbashi","Higashi-ginza","Takaracho","Nihombashi","Ningyocho","Higashi-nihombashi","Asakusabashi"]]]}};
+const LINES = {
+  A:{c:"#F62E36",en:"Asakusa Line",ja:"浅草線"},
+  I:{c:"#2B7BB8",en:"Mita Line",ja:"三田線"},
+  S:{c:"#6CBB3C",en:"Shinjuku Line",ja:"新宿線"},
+  E:{c:"#B6007A",en:"Oedo Line",ja:"大江戸線"}
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+$("lbar").style.width = "40%";
+
+/* ---------- language ---------- */
+const I18N = {
+  en:{
+    badge:"ODPT DATA", count:(n,e) => `${n} STATIONS · ${e} LINKS`,
+    b_route:"⇢ ROUTE", b_simple:"◫ SIMPLE VIEW", b_full:"◫ FULL VIEW", b_story:"▶ STORY", b_rank:"☰ RANKING",
+    b_size:k => "SIZE: " + (k === "btw" ? "BETWEENNESS" : "CONNECTIONS"), b_reset:"⟲ RESET", b_about:"ABOUT", b_lang:"JP",
+    ph_search:"🔍 Search station...", none:"No station found",
+    s_n:"STATIONS", s_e:"LINKS", s_t:"TRANSFERS", s_a:"AVG STOPS", s_c:"PIECES", s_hubs:"TOP HUBS · BETWEENNESS",
+    lg_node:"NODE = STATION", lg_tr:"TRANSFER STATION", lg_edge:"EDGE = NEXT STATION ON A LINE", lg_stops:"NUMBER = STOPS BETWEEN",
+    lg_size:k => "SIZE = " + (k === "btw" ? "BETWEENNESS" : "CONNECTIONS"),
+    i_station:"STATION", role:"ROLE", r_hub:"TRANSFER HUB", r_term:"TERMINUS", r_branch:"BRANCH POINT", r_thru:"THROUGH STATION",
+    deg:"CONNECTIONS (DEGREE)", btw:"BETWEENNESS", rankOf:r => `#${r} of 99`, clo:"CLOSENESS",
+    nexts:"NEXT STATIONS", direct:"DIRECT LINKS · STOPS", fromHere:"⇢ ROUTE FROM HERE", toHere:"⇢ ROUTE TO HERE",
+    i_link:"LINK", stops:"STOPS", between:"STATIONS IN BETWEEN",
+    ban_simple:"◫ SIMPLE VIEW · TRANSFER STATIONS + LINE ENDS · NUMBER = STOPS BETWEEN",
+    ban_cut:(r,c,p) => `⚠ ${r} STATIONS REMOVED → ${c} PIECES · ${p}% OF TRIPS CUT OFF`,
+    p_type:"ROUTE PLANNER", p_title:"Where are you going?", p_from:"FROM", p_to:"TO", p_ph:"Station name or code",
+    p_go:"SEARCH ROUTE", p_hint:"Tip: you can also tap two stations on the graph.",
+    p_need:"Choose both a start and a destination station.", p_same:"Start and destination are the same station.", p_nf:"Station not found:",
+    p_stops:"STOPS", p_xf:"TRANSFERS", p_noxf:"No transfer needed",
+    p_board:"Board", p_dir:t => `toward ${t}`, p_next:s => `next stop: ${s}`, p_ride:n => `ride ${n} stop${n > 1 ? "s" : ""}`,
+    p_tocho:"⚠ Change trains at Tochomae (same Oedo Line)", p_xfat:"TRANSFER", p_xfto:(a,b) => `${a} → ${b}`, p_arrive:"ARRIVE", p_all:"SHOW ALL STOPS ▾",
+    st_step:(i,n) => `STORY · ${i} / ${n}`, st_back:"◀ BACK", st_next:"NEXT ▶", st_fin:"FINISH ✓",
+    r_title:"STATION RANKING · 99", m_btw:"BETWEENNESS", m_deg:"CONNECTIONS", m_clo:"CLOSENESS",
+    loaded:"99 STATIONS LOADED"
+  },
+  ja:{
+    badge:"ODPTデータ", count:(n,e) => `${n}駅 · ${e}区間`,
+    b_route:"⇢ 乗換案内", b_simple:"◫ シンプル表示", b_full:"◫ 全駅表示", b_story:"▶ ストーリー", b_rank:"☰ ランキング",
+    b_size:k => "サイズ: " + (k === "btw" ? "媒介中心性" : "接続数"), b_reset:"⟲ リセット", b_about:"概要", b_lang:"EN",
+    ph_search:"🔍 駅を検索...", none:"駅が見つかりません",
+    s_n:"駅数", s_e:"区間数", s_t:"乗換駅", s_a:"平均駅数", s_c:"分断数", s_hubs:"主要ハブ · 媒介中心性",
+    lg_node:"ノード ＝ 駅", lg_tr:"乗換駅", lg_edge:"エッジ ＝ 同じ路線の隣の駅", lg_stops:"数字 ＝ 間の駅数",
+    lg_size:k => "大きさ ＝ " + (k === "btw" ? "媒介中心性" : "接続数"),
+    i_station:"駅", role:"役割", r_hub:"乗換ハブ", r_term:"終点", r_branch:"分岐駅", r_thru:"中間駅",
+    deg:"接続数（次数）", btw:"媒介中心性", rankOf:r => `99駅中 ${r}位`, clo:"近接中心性",
+    nexts:"隣の駅", direct:"直通区間 · 駅数", fromHere:"⇢ ここから出発", toHere:"⇢ ここへ行く",
+    i_link:"区間", stops:"駅数", between:"途中駅",
+    ban_simple:"◫ シンプル表示 · 乗換駅と終点のみ · 数字 ＝ 間の駅数",
+    ban_cut:(r,c,p) => `⚠ ${r}駅を除去 → ${c}個に分断 · 移動の${p}%が不可能`,
+    p_type:"乗換案内", p_title:"どこへ行きますか？", p_from:"出発", p_to:"到着", p_ph:"駅名または駅番号",
+    p_go:"経路を検索", p_hint:"グラフ上の駅を2つタップしても入力できます。",
+    p_need:"出発駅と到着駅を選んでください。", p_same:"出発駅と到着駅が同じです。", p_nf:"駅が見つかりません：",
+    p_stops:"駅数", p_xf:"乗換回数", p_noxf:"乗換なし",
+    p_board:"乗車", p_dir:t => `${t}方面`, p_next:s => `次は ${s}`, p_ride:n => `${n}駅乗車`,
+    p_tocho:"⚠ 都庁前で乗り換え（同じ大江戸線）", p_xfat:"乗換", p_xfto:(a,b) => `${a} → ${b}`, p_arrive:"到着", p_all:"全停車駅を表示 ▾",
+    st_step:(i,n) => `ストーリー · ${i} / ${n}`, st_back:"◀ 戻る", st_next:"次へ ▶", st_fin:"完了 ✓",
+    r_title:"駅ランキング · 99", m_btw:"媒介中心性", m_deg:"接続数", m_clo:"近接中心性",
+    loaded:"99駅を読み込みました"
+  }
+};
+let LANG = "en";
+try { if (localStorage.getItem("toei-net-lang") === "ja") LANG = "ja"; } catch(e) {}
+const tr = (k, ...a) => { const v = I18N[LANG][k] ?? I18N.en[k]; return typeof v === "function" ? v(...a) : v; };
+const lname = l => LINES[l][LANG];
+
+/* ---------- graph data ---------- */
+const nodes = DATA.nodes.map(d => ({...d, tx:d.x, ty:d.y, tr:d.lines.length > 1}));
+const byId = new Map(nodes.map(n => [n.id, n]));
+const name = n => LANG === "ja" ? n.jp : n.id;
+const other = n => LANG === "ja" ? n.id : n.jp;
+const links = DATA.edges.map(([s,t,l]) => ({source:byId.get(s), target:byId.get(t), line:l}));
+const adj = new Map(nodes.map(n => [n.id, []]));
+links.forEach(l => { adj.get(l.source.id).push({n:l.target, l}); adj.get(l.target.id).push({n:l.source, l}); });
+const maxBtw = Math.max(...nodes.map(n => n.btw));
+const SP = DATA.simple.pos;
+nodes.forEach(n => { n.keep = n.id in SP; if (n.keep){ n.sx = SP[n.id][0]; n.sy = SP[n.id][1]; } });
+const sEdges = DATA.simple.edges.map(([a,b,l,s,via]) => ({a:byId.get(a), b:byId.get(b), line:l, stops:s, via}));
+const sadj = new Map(nodes.map(n => [n.id, []]));
+sEdges.forEach(e => { sadj.get(e.a.id).push(e); sadj.get(e.b.id).push(e); });
+
+/* line order, for travel directions */
+const SEQ = {A:[], I:[], S:[]}, OEDO = [];
+DATA.edges.forEach(([s,t,l]) => {
+  if (l === "E") { OEDO.push([s,t]); return; }
+  if (!SEQ[l].length) SEQ[l].push(s);
+  SEQ[l].push(t);
+});
+const BRANCH = new Set(["Tochomae","Nishi-shinjuku-gochome","Nakano-sakaue","Higashi-nakano","Nakai","Ochiai-minami-nagasaki","Shin-egota","Nerima","Toshimaen","Nerima-kasugacho","Hikarigaoka"]);
+const BR = [...BRANCH];
+function direction(line, u, v){
+  if (line !== "E"){ const s = SEQ[line]; return byId.get(s.indexOf(v.id) > s.indexOf(u.id) ? s.at(-1) : s[0]); }
+  if (BRANCH.has(u.id) && BRANCH.has(v.id) && !(u.id === "Tochomae" && !BRANCH.has(v.id)))
+    return byId.get(BR.indexOf(v.id) > BR.indexOf(u.id) ? "Hikarigaoka" : "Tochomae");
+  return null;   // Oedo loop: only "next stop" is shown
+}
+
+const st = {lines:new Set(Object.keys(LINES)), cut:false, size:"btw", sel:null, route:null, xf:new Set(), hover:null,
+  spot:null, story:-1, rk:"btw", simple:false, planOpen:false, rankOpen:false, plan:null};
+let W, H, K = 1, SC = 1;
+
+const svg = d3.select("#graph");
+const root = svg.append("g");
+const gL = root.append("g"), gS = root.append("g"), gN = root.append("g"), gT = root.append("g");
+
+function place(){
+  W = innerWidth; H = innerHeight;
+  const m = W <= 760, top = m ? 196 : 90, bot = m ? 210 : 40;
+  const S = Math.min(W, (H - top - bot) * 1.15) * 0.45;
+  SC = Math.max(.45, Math.min(1, S / 340));
+  nodes.forEach(n => {
+    n.gx = W/2 + n.tx*S; n.gy = top + (H - top - bot)/2 + n.ty*S;
+    if (n.keep){ const ss = Math.min(W*.4, (H - top - bot - 70)/2); n.sgx = W/2 + n.sx*ss; n.sgy = top + 40 + (H - top - bot - 40)/2 + n.sy*ss; }
+  });
+}
+place();
+nodes.forEach(n => { n.x = n.gx + (Math.random()-.5)*40; n.y = n.gy + (Math.random()-.5)*40; });
+
+const rad = n => SC * (st.simple ? (n.tr ? 1.9 : 1.1) : 1) * (st.size === "btw" ? 3 + Math.sqrt(n.btw/maxBtw)*6.5 : 2 + n.deg*1.6);
+const shown = n => (st.simple ? n.keep : !(st.cut && n.tr)) && n.lines.some(l => st.lines.has(l));
+const vis = shown;
+const lvis = l => !st.simple && st.lines.has(l.line) && vis(l.source) && vis(l.target);
+const svis = e => st.simple && st.lines.has(e.line) && shown(e.a) && shown(e.b);
+
+const lk = gL.selectAll("line").data(links).join("line")
+  .attr("class","lk").attr("stroke", d => LINES[d.line].c).style("color", d => LINES[d.line].c);
+const lw = () => lk.attr("stroke-width", 3*Math.max(.7, SC));
+
+const sk = gS.selectAll("g").data(sEdges).join("g").attr("class","sk").style("display","none");
+sk.append("line").attr("class","hit");
+sk.append("line").attr("class","ln").attr("stroke", d => LINES[d.line].c).style("color", d => LINES[d.line].c);
+sk.append("rect").attr("rx",4).attr("height",17).attr("width", d => d.stops > 9 ? 24 : 18).attr("stroke", d => LINES[d.line].c);
+sk.append("text").attr("text-anchor","middle").attr("dy","0.35em").text(d => d.stops);
+
+const nd = gN.selectAll("g").data(nodes).join("g")
+  .attr("class", d => "nd" + (d.tr ? " tr" : "")).attr("tabindex", 0).attr("role","button");
+nd.append("circle").attr("fill", d => LINES[d.lines[0]].c);
+
+const lb = gT.selectAll("text").data(nodes).join("text").attr("class", d => "lb" + (d.tr ? " tr" : ""));
+
+const sim = d3.forceSimulation(nodes)
+  .force("link", d3.forceLink(links).distance(l => Math.hypot(l.source.gx-l.target.gx, l.source.gy-l.target.gy)).strength(.4))
+  .force("x", d3.forceX(d => d.gx).strength(.3))
+  .force("y", d3.forceY(d => d.gy).strength(.3))
+  .force("col", d3.forceCollide(d => rad(d) + 5))
+  .force("rep", d3.forceManyBody().strength(-7).distanceMax(50))
+  .alphaDecay(.04)
+  .on("tick", tick)
+  .on("end", () => labels());
+
+let tk = 0;
+function tick(){
+  if (++tk % 6 === 0) labels();
+  lk.attr("x1", d => d.source.x).attr("y1", d => d.source.y).attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+  nd.attr("transform", d => `translate(${d.x},${d.y})`);
+  placeLabels();
+  if (st.simple){
+    sk.selectAll("line").attr("x1", d => d.a.x).attr("y1", d => d.a.y).attr("x2", d => d.b.x).attr("y2", d => d.b.y);
+    sk.select("rect").attr("x", d => (d.a.x + d.b.x)/2 - (d.stops > 9 ? 12 : 9)).attr("y", d => (d.a.y + d.b.y)/2 - 8.5);
+    sk.select("text").attr("x", d => (d.a.x + d.b.x)/2).attr("y", d => (d.a.y + d.b.y)/2);
+  }
+}
+function sizes(){
+  nd.select("circle").attr("r", rad);
+  sim.force("col").radius(d => shown(d) ? rad(d) + 5 : 0);
+}
+
+/* labels: never overlap; try above, below, right, left */
+function labels(){
+  const fs = 11 * Math.max(.85, SC) * (st.simple ? 1.2 : 1) / Math.pow(K, .75);
+  const foc = focusSet();
+  const want = d => shown(d) && !(st.spot && !st.spot.has(d)) &&
+    (d.tr || st.simple || K >= 1.3 || (foc && foc.has(d)) || d === st.hover);
+  const pr = d => (d === st.hover || d === st.sel || st.xf.has(d) || (st.route && (d === st.route.path[0] || d === st.route.path.at(-1))) ? 4 : 0)
+    + (foc && foc.has(d) ? 2 : 0) + (d.tr ? 1 : 0) + d.btw;
+  const placed = [], show = new Set();
+  const free = b => !placed.some(p => b[0] < p[2] && b[2] > p[0] && b[1] < p[3] && b[3] > p[1]);
+  nodes.filter(want).sort((a,b) => pr(b) - pr(a)).forEach(d => {
+    const f = d.tr ? fs*1.25 : fs, nm = name(d);
+    const w = (LANG === "ja" ? nm.length * f * 1.02 : nm.length * f * .56) + 4, h = f + 2, g = rad(d) + 4/Math.sqrt(K);
+    const C = [
+      ["middle", 0, -g, [d.x - w/2, d.y - g - h, d.x + w/2, d.y - g]],
+      ["middle", 0, g + f*.85, [d.x - w/2, d.y + g, d.x + w/2, d.y + g + h]],
+      ["start", g, f*.35, [d.x + g, d.y - h/2, d.x + g + w, d.y + h/2]],
+      ["end", -g, f*.35, [d.x - g - w, d.y - h/2, d.x - g, d.y + h/2]]
+    ];
+    const c = C.find(c => free(c[3])) || (pr(d) >= 4 ? C[0] : null);
+    if (!c) return;
+    d.lp = c; placed.push(c[3]); show.add(d);
+  });
+  lb.attr("font-size", d => d.tr ? fs*1.25 : fs).classed("off", d => !show.has(d));
+  placeLabels();
+}
+function placeLabels(){
+  lb.filter(d => d.lp).attr("text-anchor", d => d.lp[0]).attr("x", d => d.x + d.lp[1]).attr("y", d => d.y + d.lp[2]);
+}
+
+/* ---------- zoom, drag, hover ---------- */
+const zoom = d3.zoom().scaleExtent([.4, 7]).on("zoom", e => { root.attr("transform", e.transform); K = e.transform.k; labels(); });
+svg.call(zoom).on("dblclick.zoom", null);
+svg.on("click", e => { if (e.target === svg.node()) { closeInfo(); if (!st.planOpen) clearRoute(); } });
+
+nd.call(d3.drag()
+  .on("start", (e,d) => { if (!e.active) sim.alphaTarget(.25).restart(); d.fx = d.x; d.fy = d.y; })
+  .on("drag", (e,d) => { d.fx = e.x; d.fy = e.y; })
+  .on("end", (e,d) => { if (!e.active) sim.alphaTarget(0); d.fx = d.fy = null; }));
+
+const tip = $("tip");
+const moveTip = e => { tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px"; };
+nd.on("mouseenter", (e,d) => {
+    st.hover = d; focus();
+    tip.innerHTML = `<b>${esc(name(d))}</b>${esc(other(d))} <span>${esc(d.codes.join(" · "))}</span>`;
+    tip.style.display = "block";
+  })
+  .on("mousemove", moveTip)
+  .on("mouseleave", () => { st.hover = null; tip.style.display = "none"; focus(); })
+  .on("click", (e,d) => { e.stopPropagation(); pick(d); })
+  .on("keydown", (e,d) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(d); } });
+
+function zoomTo(n, k = st.simple ? 1.5 : 2.6){
+  svg.transition().duration(650).call(zoom.transform, d3.zoomIdentity.translate(W/2, H/2).scale(k).translate(-n.x, -n.y));
+}
+
+/* ---------- focus / highlight ---------- */
+function focusSet(){
+  if (st.spot) return st.spot;
+  if (st.route) return new Set(st.route.path);
+  const c = st.hover || st.sel;
+  if (!c) return null;
+  if (st.simple) return new Set([c, ...sadj.get(c.id).filter(svis).map(e => e.a === c ? e.b : e.a)]);
+  return new Set([c, ...adj.get(c.id).filter(a => lvis(a.l)).map(a => a.n)]);
+}
+function focus(){
+  const f = focusSet(), c = st.hover || st.sel;
+  const rl = st.route ? new Set(st.route.links) : null;
+  nd.classed("dim", d => !!f && !f.has(d))
+    .classed("sel", d => d === st.sel)
+    .classed("xf", d => st.xf.has(d))
+    .classed("end", d => !!st.route && (d === st.route.path[0] || d === st.route.path.at(-1)));
+  lk.classed("dim", d => rl ? !rl.has(d) : st.spot ? !(f.has(d.source) && f.has(d.target)) : !!f && !(f.has(d.source) && f.has(d.target) && (d.source === c || d.target === c)))
+    .classed("hot", d => !!rl && rl.has(d));
+  lb.classed("dim", d => !!f && !f.has(d));
+  sk.classed("dim", d => !!f && !(d.a === c || d.b === c));
+  labels();
+}
+
+/* ---------- network maths ---------- */
+function bfs(src){
+  const dist = new Map([[src,0]]), q = [src];
+  for (let i = 0; i < q.length; i++){
+    const u = q[i];
+    for (const {n,l} of adj.get(u.id)) if (lvis(l) && !dist.has(n)) { dist.set(n, dist.get(u)+1); q.push(n); }
+  }
+  return dist;
+}
+function stats(){
+  const V = nodes.filter(vis), E = links.filter(lvis);
+  let comps = 0, sum = 0, pairs = 0; const seen = new Set();
+  for (const v of V){
+    const dist = bfs(v);
+    if (!seen.has(v)) { comps++; dist.forEach((_,k) => seen.add(k)); }
+    dist.forEach(d => { if (d) { sum += d; pairs++; } });
+  }
+  const total = V.length * (V.length - 1);
+  const r = {n:V.length, e:E.length, t:V.filter(n => n.tr && n.lines.filter(l => st.lines.has(l)).length > 1).length,
+    comps, avg: pairs ? sum/pairs : 0, cutPct: total ? Math.round((total - pairs) / total * 100) : 0};
+  if (st.simple){
+    const SV = nodes.filter(vis), SE = sEdges.filter(svis);
+    $("sN").textContent = `${SV.length}/99`; $("sE").textContent = `${SE.length}/103`;
+    $("sT").textContent = SV.filter(n => n.tr).length; $("sA").textContent = BASE.toFixed(1);
+    $("sC").textContent = "1"; $("sC").className = "sv";
+    $("count").textContent = tr("count", SV.length, SE.length);
+  } else {
+    $("sN").textContent = r.n; $("sE").textContent = r.e; $("sT").textContent = r.t;
+    $("sA").textContent = r.avg ? r.avg.toFixed(1) : "—";
+    $("sC").textContent = comps; $("sC").className = "sv" + (comps > 1 ? " danger" : "");
+    $("count").textContent = tr("count", r.n, r.e);
+  }
+  return r;
+}
+
+/* ---------- apply visibility ---------- */
+function apply(){
+  nd.style("display", d => shown(d) ? null : "none");
+  lk.style("display", d => lvis(d) ? null : "none");
+  sk.style("display", d => svis(d) ? null : "none");
+  if (st.sel && !vis(st.sel)) closeInfo();
+  const s = stats();
+  const b = $("banner");
+  if (st.cut){ b.className = "show"; b.textContent = tr("ban_cut", nodes.filter(n => n.tr).length, s.comps, s.cutPct); }
+  else if (st.simple){ b.className = "show info"; b.textContent = tr("ban_simple"); }
+  else b.className = "";
+  if (st.rankOpen) renderRank();
+  focus();
+  return s;
+}
+
+/* ---------- station / link panel ---------- */
+const info = $("info"), body = $("infoBody");
+const chip = l => `<span class="chip" style="--c:${LINES[l].c}">${esc(lname(l))}</span>`;
+function role(n){
+  if (n.tr) return [tr("r_hub"),"success"];
+  if (n.deg === 1) return [tr("r_term"),"warn"];
+  if (n.deg >= 3) return [tr("r_branch"),"success"];
+  return [tr("r_thru"),""];
+}
+function showStation(n){
+  const [r, rc] = role(n);
+  const nb = adj.get(n.id).filter(a => lvis(a.l));
+  body.innerHTML = `
+    <div class="itype">${tr("i_station")}</div>
+    <div class="iname">${esc(name(n))}</div>
+    <div class="isub">${esc(other(n))} · ${esc(n.codes.join(" / "))}</div>
+    <div class="chips">${n.lines.map(chip).join("")}</div>
+    <div class="idiv"></div>
+    <div class="irow"><span class="ik">${tr("role")}</span><span class="iv ${rc}">${r}</span></div>
+    <div class="irow"><span class="ik">${tr("deg")}</span><span class="iv">${n.deg}</span></div>
+    <div class="irow"><span class="ik">${tr("btw")}</span><span class="iv">${n.btw.toFixed(3)} · ${tr("rankOf", n.rank)}</span></div>
+    <div class="meter"><i style="width:${(n.btw/maxBtw*100).toFixed(1)}%"></i></div>
+    <div class="irow"><span class="ik">${tr("clo")}</span><span class="iv">${n.clo.toFixed(3)}</span></div>
+    <div class="idiv"></div>
+    ${st.simple
+      ? `<div class="ik">${tr("direct")}</div><div class="chips">${sadj.get(n.id).filter(svis).map(e => { const o = e.a === n ? e.b : e.a;
+          return `<button class="chip" data-go="${esc(o.id)}" style="--c:${LINES[e.line].c}">${esc(name(o))} · ${e.stops}</button>`; }).join("")}</div>`
+      : `<div class="ik">${tr("nexts")}</div><div class="chips">${nb.map(a => `<button class="chip" data-go="${esc(a.n.id)}" style="--c:${LINES[a.l.line].c}">${esc(name(a.n))}</button>`).join("")}</div>`}
+    <button class="tbtn wide" id="fromHere">${tr("fromHere")}</button>
+    <button class="tbtn wide" id="toHere" style="margin-top:6px">${tr("toHere")}</button>`;
+  info.classList.add("show");
+  $("fromHere").onclick = () => openPlan(n, null);
+  $("toHere").onclick = () => openPlan(null, n);
+}
+function showLink(e){
+  st.sel = null;
+  const ids = [e.a.id, ...e.via, e.b.id];
+  body.innerHTML = `
+    <div class="itype">${tr("i_link")}</div>
+    <div class="iname">${esc(name(e.a))} — ${esc(name(e.b))}</div>
+    <div class="chips">${chip(e.line)}</div>
+    <div class="idiv"></div>
+    <div class="irow"><span class="ik">${tr("stops")}</span><span class="iv">${e.stops}</span></div>
+    <div class="irow"><span class="ik">${tr("between")}</span><span class="iv">${e.via.length}</span></div>
+    <ul class="chain">${ids.map(id => `<li style="--c:${LINES[e.line].c}">${esc(name(byId.get(id)))} <small>${esc(other(byId.get(id)))}</small></li>`).join("")}</ul>`;
+  info.classList.add("show");
+  nd.classed("dim", d => d !== e.a && d !== e.b); lb.classed("dim", d => d !== e.a && d !== e.b);
+  sk.classed("dim", d => d !== e);
+}
+function pick(n){
+  if (st.story >= 0 || !shown(n)) return;
+  if (st.planOpen){ planPick(n); return; }
+  st.sel = n; showStation(n); focus();
+}
+function closeInfo(){ st.sel = null; info.classList.remove("show"); focus(); }
+$("infoX").onclick = closeInfo;
+body.addEventListener("click", e => {
+  const go = e.target.closest("[data-go]");
+  if (go){ const n = byId.get(go.dataset.go); pick(n); zoomTo(n, Math.max(K, st.simple ? 1.2 : 2)); }
+});
+
+/* ---------- station search helper ---------- */
+const norm = s => s.toLowerCase().replace(/[\s\-ー・]/g, "");
+function findStations(q, max = 8){
+  const s = norm(q.trim()); if (!s) return [];
+  const score = n => {
+    const en = norm(n.id), ja = norm(n.jp), codes = n.codes.map(c => c.toLowerCase());
+    if (en === s || ja === s || codes.includes(s)) return 0;
+    if (en.startsWith(s) || ja.startsWith(s)) return 1;
+    if (en.includes(s) || ja.includes(s)) return 2;
+    return 9;
+  };
+  return nodes.map(n => [score(n), n]).filter(x => x[0] < 9).sort((a,b) => a[0] - b[0] || a[1].rank - b[1].rank).slice(0, max).map(x => x[1]);
+}
+const dropRow = n => `<button data-go="${esc(n.id)}">${n.lines.map(l => `<span class="dot" style="background:${LINES[l].c}"></span>`).join("")}${esc(name(n))} <span style="color:var(--dim)">${esc(other(n))}</span><small>${esc(n.codes.join(" "))}</small></button>`;
+function fillDrop(el, list){
+  el.innerHTML = list.length ? list.map(dropRow).join("") : `<div class="none">${tr("none")}</div>`;
+  el.classList.add("show");
+}
+
+/* ---------- search box ---------- */
+const q = $("q"), res = $("res");
+q.addEventListener("input", () => { if (!q.value.trim()) { res.classList.remove("show"); return; } fillDrop(res, findStations(q.value).filter(vis)); });
+res.addEventListener("click", e => {
+  const b = e.target.closest("[data-go]"); if (!b) return;
+  const n = byId.get(b.dataset.go); q.value = ""; res.classList.remove("show"); pick(n); zoomTo(n);
+});
+q.addEventListener("keydown", e => { if (e.key === "Enter"){ const f = res.querySelector("[data-go]"); if (f) f.click(); } });
+
+/* ---------- route planner ---------- */
+const plan = {from:null, to:null, res:null};
+const pFrom = $("pFrom"), pTo = $("pTo"), dFrom = $("dFrom"), dTo = $("dTo");
+function setField(which, n){
+  plan[which] = n;
+  const inp = which === "from" ? pFrom : pTo;
+  inp.value = n ? name(n) : "";
+  inp.classList.toggle("ok", !!n);
+  (which === "from" ? dFrom : dTo).classList.remove("show");
+}
+function openPlan(from, to){
+  if (st.story >= 0) endStory();
+  toggleRank(false); closeInfo();
+  st.planOpen = true; document.body.classList.add("planning"); $("plan").classList.add("show"); $("routeBtn").classList.add("act");
+  if (from) setField("from", from);
+  if (to) setField("to", to);
+  if (plan.from && plan.to) runPlan();
+  else (plan.from ? pTo : pFrom).focus({preventScroll:true});
+}
+function closePlan(){
+  st.planOpen = false; document.body.classList.remove("planning"); $("plan").classList.remove("show"); $("routeBtn").classList.remove("act");
+  clearRoute();
+}
+function clearRoute(){ st.route = null; st.xf = new Set(); plan.res = null; $("pOut").innerHTML = ""; focus(); }
+function planPick(n){
+  if (!plan.from || plan.to) { setField("from", n); setField("to", null); clearRoute(); }
+  else { setField("to", n); runPlan(); }
+}
+[[pFrom, dFrom, "from"], [pTo, dTo, "to"]].forEach(([inp, drop, which]) => {
+  inp.addEventListener("input", () => {
+    plan[which] = null; inp.classList.remove("ok");
+    if (!inp.value.trim()) { drop.classList.remove("show"); return; }
+    fillDrop(drop, findStations(inp.value));
+  });
+  inp.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    const f = drop.querySelector("[data-go]");
+    if (f) f.click(); else runPlan();
+  });
+  drop.addEventListener("click", e => {
+    const b = e.target.closest("[data-go]"); if (!b) return;
+    setField(which, byId.get(b.dataset.go));
+    if (plan.from && plan.to) runPlan(); else (which === "from" ? pTo : pFrom).focus();
+  });
+});
+$("swap").onclick = () => { const a = plan.from, b = plan.to; setField("from", b); setField("to", a); if (a && b) runPlan(); };
+$("pGo").onclick = () => runPlan();
+$("planX").onclick = closePlan;
+$("routeBtn").onclick = () => st.planOpen ? closePlan() : openPlan();
+
+const XFER = 3;   // a transfer counts as 3 extra stops
+function route(a, b){
+  const key = (n,l) => n.id + "|" + l, dist = new Map(), prev = new Map(), done = new Set(), pq = [];
+  const push = (n,l,d,p) => { const k = key(n,l); if (dist.has(k) && dist.get(k) <= d) return; dist.set(k,d); prev.set(k,p); pq.push([d,n,l]); };
+  push(a, "", 0, null);
+  while (pq.length){
+    pq.sort((x,y) => x[0] - y[0]);
+    const [d,n,l] = pq.shift(), k = key(n,l);
+    if (done.has(k)) continue; done.add(k);
+    if (n === b){
+      const path = [b], edges = [];
+      for (let c = k; prev.get(c); c = prev.get(c).k){ const p = prev.get(c); edges.unshift(p.e); path.unshift(p.n); }
+      return {path, edges};
+    }
+    for (const {n:m, l:e} of adj.get(n.id)) push(m, e.line, d + 1 + (l && l !== e.line ? XFER : 0), {k, n, e});
+  }
+  return null;
+}
+function runPlan(){
+  const out = $("pOut");
+  for (const [w, inp] of [["from", pFrom], ["to", pTo]]){
+    if (!plan[w] && inp.value.trim()){
+      const f = findStations(inp.value, 1)[0];
+      if (f) setField(w, f); else { out.innerHTML = `<div class="perr">${tr("p_nf")} ${esc(inp.value)}</div>`; return; }
+    }
+  }
+  if (!plan.from || !plan.to){ out.innerHTML = `<div class="perr">${tr("p_need")}</div>`; return; }
+  if (plan.from === plan.to){ out.innerHTML = `<div class="perr">${tr("p_same")}</div>`; return; }
+  if (st.simple) setSimple(false, true);
+  if (st.lines.size < 4){ st.lines = new Set(Object.keys(LINES)); renderFilters(); apply(); }
+  plan.res = route(plan.from, plan.to);
+  renderPlan();
+  const r = plan.res;
+  if (!r) return;
+  st.route = {path:r.path, links:r.edges};
+  st.xf = new Set(r.path.filter((n,i) => i > 0 && i < r.edges.length && r.edges[i].line !== r.edges[i-1].line));
+  focus();
+  setTimeout(() => fitTo(r.path, 2.2, true), 80);
+  if (innerWidth <= 760) $("plan").scrollTo({top: $("pOut").offsetTop - 12, behavior:"smooth"});
+}
+function legsOf(r){
+  const legs = [];
+  r.edges.forEach((e,i) => {
+    const u = r.path[i], v = r.path[i+1], last = legs.at(-1);
+    if (last && last.line === e.line){ last.to = v; last.stops.push(v); }
+    else legs.push({line:e.line, from:u, to:v, next:v, stops:[v]});
+  });
+  return legs;
+}
+function renderPlan(){
+  const r = plan.res, out = $("pOut");
+  if (!r){ out.innerHTML = ""; return; }
+  const legs = legsOf(r), nx = legs.length - 1;
+  const steps = legs.map((g,i) => {
+    const dir = direction(g.line, g.from, g.next);
+    const meta = [dir ? tr("p_dir", name(dir)) : null, tr("p_next", name(g.next))].filter(Boolean).join(" · ");
+    const seq = [g.from, ...g.stops].map(n => n.id), k = seq.indexOf("Tochomae");
+    const tocho = g.line === "E" && k > 0 && k < seq.length - 1 &&
+      new Set([seq[k-1], seq[k+1]]).has("Shinjuku") && new Set([seq[k-1], seq[k+1]]).has("Nishi-shinjuku-gochome");
+    return `<li class="${i ? "xf" : ""}" style="--c:${LINES[g.line].c}">
+      <span class="ic">${i ? "⇄" : "●"}</span>
+      ${i ? `<div class="xftxt">${tr("p_xfat")} · ${esc(tr("p_xfto", lname(legs[i-1].line), lname(g.line)))}</div>` : ""}
+      <div class="st">${esc(name(g.from))}</div>
+      <div class="ln">${tr("p_board")} ${chip(g.line)}</div>
+      <div class="meta">${esc(meta)}<br>${tr("p_ride", g.stops.length)}${tocho ? `<br><span style="color:var(--warn)">${tr("p_tocho")}</span>` : ""}</div></li>`;
+  }).join("") + `<li style="--c:transparent"><span class="ic" style="background:var(--danger)">◎</span>
+      <div class="xftxt" style="color:var(--danger)">${tr("p_arrive")}</div><div class="st">${esc(name(plan.to))}</div></li>`;
+  out.innerHTML = `
+    <div class="psum"><div><b>${r.edges.length}</b><span>${tr("p_stops")}</span></div>
+      <div class="${nx ? "w" : ""}"><b>${nx}</b><span>${nx ? tr("p_xf") : tr("p_noxf")}</span></div></div>
+    <ol class="steps">${steps}</ol>
+    <details><summary>${tr("p_all")}</summary><ul class="chain">${r.path.map((n,i) =>
+      `<li style="--c:${LINES[(r.edges[i] || r.edges[i-1]).line].c}">${esc(name(n))} <small>${esc(n.codes.join(" "))}</small></li>`).join("")}</ul></details>`;
+}
+
+/* ---------- line filters + hubs ---------- */
+function renderFilters(){
+  $("filters").innerHTML = Object.entries(LINES).map(([k,v]) =>
+    `<button class="lbtn ${st.lines.has(k) ? "active" : ""}" data-l="${k}" style="--c:${v.c}" aria-pressed="${st.lines.has(k)}"><span class="dot"></span><span>${esc(v[LANG])}<span class="sub">${esc(v[LANG === "ja" ? "en" : "ja"])}</span></span><span class="n">${nodes.filter(n => n.lines.includes(k)).length}</span></button>`).join("");
+}
+$("filters").addEventListener("click", e => {
+  const b = e.target.closest(".lbtn"); if (!b) return;
+  const k = b.dataset.l;
+  st.lines.has(k) ? st.lines.delete(k) : st.lines.add(k);
+  if (!st.lines.size) st.lines.add(k);
+  renderFilters(); apply();
+});
+function renderHubs(){
+  $("hubList").innerHTML = [...nodes].sort((a,b) => a.rank - b.rank).slice(0,6).map(n =>
+    `<button data-hub="${esc(n.id)}"><span style="width:96px">${esc(name(n))}</span><span class="bar" style="width:${Math.round(n.btw/maxBtw*60)}px"></span><em>${n.btw.toFixed(2)}</em></button>`).join("");
+}
+$("hubList").addEventListener("click", e => {
+  const b = e.target.closest("[data-hub]"); if (!b) return;
+  const n = byId.get(b.dataset.hub); if (!vis(n)) return; pick(n); zoomTo(n);
+});
+
+/* ---------- header buttons ---------- */
+$("sizeBtn").onclick = () => { st.size = st.size === "btw" ? "deg" : "btw"; texts(); sizes(); sim.alpha(.3).restart(); tick(); };
+$("resetBtn").onclick = () => {
+  if (st.story >= 0) endStory();
+  if (st.planOpen) closePlan();
+  if (st.simple) setSimple(false);
+  st.cut = false; st.lines = new Set(Object.keys(LINES)); renderFilters();
+  closeInfo(); clearRoute(); apply();
+  svg.transition().duration(600).call(zoom.transform, d3.zoomIdentity);
+  sim.alpha(.5).restart();
+};
+$("aboutBtn").onclick = () => $("about").classList.add("show");
+$("aX").onclick = () => $("about").classList.remove("show");
+$("about").onclick = e => { if (e.target.id === "about") $("about").classList.remove("show"); };
+addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  $("about").classList.remove("show"); closeInfo();
+  document.querySelectorAll(".drop").forEach(d => d.classList.remove("show"));
+  if (st.story >= 0) endStory(); else if (st.rankOpen) toggleRank(false);
+});
+document.addEventListener("click", e => {
+  document.querySelectorAll(".drop.show").forEach(d => { if (!d.parentElement.contains(e.target)) d.classList.remove("show"); });
+});
+
+/* ---------- simple view ---------- */
+sk.on("mouseenter", (ev,e) => {
+    tip.innerHTML = `<b>${esc(name(e.a))} — ${esc(name(e.b))}</b><span>${esc(lname(e.line))} · ${e.stops} ${tr("stops")}</span>`;
+    tip.style.display = "block";
+  })
+  .on("mousemove", moveTip)
+  .on("mouseleave", () => { tip.style.display = "none"; })
+  .on("click", (ev,e) => { ev.stopPropagation(); if (!st.planOpen) showLink(e); });
+function setTargets(){
+  sim.force("x").x(d => st.simple && d.keep ? d.sgx : d.gx).strength(st.simple ? .6 : .3);
+  sim.force("y").y(d => st.simple && d.keep ? d.sgy : d.gy).strength(st.simple ? .6 : .3);
+  sim.force("link").strength(st.simple ? 0 : .4);
+  sim.force("rep").strength(st.simple ? 0 : -7);
+}
+function setSimple(v, keepView){
+  if (st.story >= 0) endStory();
+  st.simple = v;
+  closeInfo();
+  if (!keepView) clearRoute();
+  texts();
+  $("storyBtn").disabled = v;
+  $("legStops").style.display = v ? "" : "none";
+  setTargets(); sizes(); apply();
+  sim.alpha(.9).restart();
+  if (!keepView) svg.transition().duration(700).call(zoom.transform, d3.zoomIdentity);
+}
+$("simpleBtn").onclick = () => setSimple(!st.simple);
+
+/* ---------- fit view to stations ---------- */
+function fitTo(list, maxK = 2.4, panelRight = false){
+  const xs = list.map(n => n.x), ys = list.map(n => n.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const m = W <= 760;
+  const top = m ? 200 : 130, bot = m ? (panelRight ? H*.6 : 230) : (panelRight ? 60 : 210);
+  const right = !m && panelRight ? 380 : 0, left = m ? 20 : 240;
+  const aw = Math.max(120, W - left - right - 40), ah = Math.max(100, H - top - bot);
+  const k = Math.min(maxK, aw / Math.max(x1 - x0, 1), ah / Math.max(y1 - y0, 1));
+  svg.transition().duration(850).call(zoom.transform,
+    d3.zoomIdentity.translate(left + 20 + aw/2, top + ah/2).scale(k).translate(-(x0 + x1)/2, -(y0 + y1)/2));
+}
+
+/* ---------- story ---------- */
+const TR = nodes.filter(n => n.tr);
+const TOP3 = [...nodes].sort((a,b) => a.rank - b.rank).slice(0,3);
+const NECK = ["Hakusan","Sengoku","Sugamo"].map(id => byId.get(id));
+const pct = n => Math.round(n.btw * 100);
+const names = (arr, f) => arr.map(f).join(LANG === "ja" ? "・" : ", ");
+const STORY = [
+  {fit:nodes,
+   en:() => ["99 stations, 4 lines, 103 links", `Each dot is a Toei subway station; each coloured line joins two neighbouring stations. A trip between two stations takes <strong>${BASE.toFixed(1)} stops</strong> on average.`],
+   ja:() => ["99駅・4路線・103区間", `点は都営地下鉄の駅、色の線は隣り合う2駅をつなぐ区間。駅と駅の間の移動は平均<strong>${BASE.toFixed(1)}駅</strong>。`]},
+  {spot:TR, fit:TR,
+   en:() => ["Only 7 stations connect two lines", `${names(TR, n => esc(n.id))}. These are the only places to change between Toei lines.`],
+   ja:() => ["2路線をつなぐ駅はわずか7駅", `${names(TR, n => esc(n.jp))}。都営線どうしを乗り換えられるのはこの7駅だけ。`]},
+  {spot:TOP3, fit:TOP3,
+   en:() => ["Three hubs carry the most routes", names(TOP3, n => `<strong>${esc(n.id)}</strong> (${pct(n)}%)`) + " lie on the largest share of shortest routes between all pairs of stations."],
+   ja:() => ["3つのハブが最も多くの経路を担う", names(TOP3, n => `<strong>${esc(n.jp)}</strong>（${pct(n)}%）`) + "は、すべての駅間の最短経路のうち最も多くの割合の上にある。"]},
+  {spot:NECK, fit:NECK, k:3,
+   en:() => ["Bottlenecks without a transfer", names(NECK, n => `<strong>${esc(n.id)}</strong> (#${n.rank})`) + " serve only the Mita Line, yet rank near the top: every trip to the long northern branch has to pass through them."],
+   ja:() => ["乗換がないのにボトルネック", names(NECK, n => `<strong>${esc(n.jp)}</strong>（${n.rank}位）`) + "は三田線だけの駅だが上位に入る。北側の長い区間へ向かう移動はすべてここを通るため。"]},
+  {cut:true, fit:nodes,
+   en:s => ["Remove the 7 transfers → the network breaks", `Without its transfer stations the network splits into <strong>${s.comps} pieces</strong> and <strong>${s.cutPct}% of trips</strong> become impossible. A handful of stations hold the whole system together.`],
+   ja:s => ["乗換駅7駅を除くと → ネットワークが分断", `乗換駅がなくなると、ネットワークは<strong>${s.comps}個</strong>に分かれ、<strong>移動の${s.cutPct}%</strong>ができなくなる。わずかな駅がシステム全体を支えている。`]}
+];
+$("stDots").innerHTML = STORY.map(() => "<i></i>").join("");
+function runStep(i, refit = true){
+  st.story = i;
+  const s = STORY[i];
+  closeInfo();
+  st.spot = s.spot ? new Set(s.spot) : null;
+  st.cut = !!s.cut;
+  const r = apply();
+  sim.alpha(.3).restart();
+  const [h, p] = s[LANG](r);
+  $("stStep").textContent = tr("st_step", i + 1, STORY.length);
+  $("stTitle").textContent = h;
+  $("stBody").innerHTML = p;
+  [...$("stDots").children].forEach((d, j) => d.classList.toggle("on", j === i));
+  $("stBack").disabled = i === 0;
+  $("stBack").textContent = tr("st_back");
+  $("stNext").textContent = i === STORY.length - 1 ? tr("st_fin") : tr("st_next");
+  if (refit) setTimeout(() => fitTo(s.fit, s.k || 2.4), 60);
+}
+function startStory(){
+  toggleRank(false); if (st.planOpen) closePlan();
+  document.body.classList.add("storying");
+  $("story").classList.add("show"); $("storyBtn").classList.add("act");
+  runStep(0);
+}
+function endStory(){
+  st.story = -1; st.spot = null; st.cut = false;
+  document.body.classList.remove("storying");
+  $("story").classList.remove("show"); $("storyBtn").classList.remove("act");
+  apply();
+  svg.transition().duration(700).call(zoom.transform, d3.zoomIdentity);
+}
+$("storyBtn").onclick = () => st.story >= 0 ? endStory() : startStory();
+$("stNext").onclick = () => st.story < STORY.length - 1 ? runStep(st.story + 1) : endStory();
+$("stBack").onclick = () => st.story > 0 && runStep(st.story - 1);
+$("stExit").onclick = endStory;
+
+/* ---------- ranking ---------- */
+const RK = {btw:[n => n.btw, v => v.toFixed(3)], deg:[n => n.deg, v => String(v)], clo:[n => n.clo, v => v.toFixed(3)]};
+function renderRank(){
+  const [f, fmt] = RK[st.rk];
+  const arr = [...nodes].sort((a,b) => f(b) - f(a) || a.id.localeCompare(b.id));
+  const mx = f(arr[0]);
+  $("rlist").innerHTML = arr.map((n,i) => `<button data-go="${esc(n.id)}">
+    <span class="r">${i + 1}</span>
+    <span class="nm">${n.lines.map(l => `<i style="background:${LINES[l].c}"></i>`).join("")}${esc(name(n))}<small>${esc(other(n))}</small></span>
+    <span class="v">${fmt(f(n))}</span>
+    <span class="bar" style="width:${(f(n)/mx*100).toFixed(1)}%;background:${LINES[n.lines[0]].c}"></span></button>`).join("");
+}
+function toggleRank(v = !st.rankOpen){
+  st.rankOpen = v;
+  $("rank").classList.toggle("show", v);
+  document.body.classList.toggle("ranking", v);
+  $("rankBtn").classList.toggle("act", v);
+  if (v){ if (st.story >= 0) endStory(); renderRank(); }
+}
+$("rankBtn").onclick = () => toggleRank();
+$("rankX").onclick = () => toggleRank(false);
+document.querySelector("#rank .tabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-k]"); if (!b) return;
+  st.rk = b.dataset.k;
+  document.querySelectorAll("#rank .tabs .tbtn").forEach(x => x.classList.toggle("act", x === b));
+  renderRank();
+});
+$("rlist").addEventListener("click", e => {
+  const b = e.target.closest("[data-go]"); if (!b) return;
+  const n = byId.get(b.dataset.go);
+  if (!vis(n)) return;
+  pick(n); zoomTo(n);
+  if (innerWidth <= 760) toggleRank(false);
+});
+
+/* ---------- language switch ---------- */
+function texts(){
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-i]").forEach(e => e.textContent = tr(e.dataset.i));
+  document.querySelectorAll("[data-ph]").forEach(e => e.placeholder = tr(e.dataset.ph));
+  $("simpleBtn").textContent = st.simple ? tr("b_full") : tr("b_simple");
+  $("sizeBtn").textContent = tr("b_size", st.size);
+  $("legSize").textContent = tr("lg_size", st.size);
+  $("langBtn").textContent = tr("b_lang");
+  nd.attr("aria-label", d => name(d));
+}
+function setLang(l){
+  LANG = l;
+  try { localStorage.setItem("toei-net-lang", l); } catch(e) {}
+  texts();
+  lb.text(name);
+  renderFilters(); renderHubs();
+  if (st.rankOpen) renderRank();
+  if (st.story >= 0) runStep(st.story, false);
+  if (st.sel) showStation(st.sel);
+  if (plan.from) pFrom.value = name(plan.from);
+  if (plan.to) pTo.value = name(plan.to);
+  renderPlan();
+  apply();
+}
+$("langBtn").onclick = () => setLang(LANG === "en" ? "ja" : "en");
+
+/* ---------- resize ---------- */
+addEventListener("resize", () => {
+  place(); setTargets();
+  sim.force("link").distance(l => Math.hypot(l.source.gx-l.target.gx, l.source.gy-l.target.gy));
+  sizes(); lw(); sim.alpha(.5).restart();
+});
+
+/* ---------- start ---------- */
+sizes(); lw();
+const BASE = stats().avg;
+setLang(LANG); tick();
+$("lbar").style.width = "100%"; $("lstatus").textContent = tr("loaded");
+setTimeout(() => $("loading").classList.add("hidden"), 700);
+}
+</script>
+</body>
+</html>
